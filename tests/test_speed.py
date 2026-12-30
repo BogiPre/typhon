@@ -33,7 +33,8 @@ def entry(commit: str = "12345678", **programs: dict[str, live.Value]) -> live.E
 def folder(later: int = 1, edited: str = "") -> Iterator[Path]:
     """A folder for the results, and so many commits between two of them, which edit a file."""
     answers = {"rev-list": f"{later}\n", "diff": edited}
-    with tempfile.TemporaryDirectory() as name, patch.object(live, "git", side_effect=lambda command, *_: answers[command]):
+    git = patch.object(live, "git", side_effect=lambda command, *_: answers[command])
+    with tempfile.TemporaryDirectory() as name, git:
         yield Path(name)
 
 

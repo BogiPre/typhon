@@ -26,7 +26,7 @@ import count
 ROOT = count.ROOT
 PAGE = ROOT / "docs" / "performance.md"
 
-type Entry = dict[str, Any]  # `commit`, `date`, `progress` with what works and all, and `quality`
+type Entry = dict[str, Any]  # `commit`, `date`, `computer`, `progress` with what works and all, and `quality`
 type Row = tuple[str, str, float | None]  # a name, a number as text, and what to compare
 
 QUALITY = {
@@ -79,13 +79,13 @@ def cell(page: str, row: str, column: str) -> str:
     raise ValueError(f"no table has {row} and {column}")
 
 
-def quality(coverage: Path | None, speed: Path) -> dict[str, float | None]:
+def quality(coverage: Path | None, speed: Entry | None) -> dict[str, float | None]:
     sources = {path: path.read_text() for kind in ("rs", "py") for path in ROOT.glob(f"crates/*/src/**/*.{kind}")}
     found: dict[str, float | None] = {"coverage": reached(coverage.read_text()) if coverage else None}
     found["programs"] = sum(tests(ROOT / "tests" / kind) for kind in ("programs", "failures"))
     found["unsafe"] = sum(unsafe(code) for path, code in sources.items() if path.suffix == ".rs")
     found["largest"] = max(len(code.splitlines()) for code in sources.values())
-    found["cycles"] = json.loads(speed.read_text())[-1]["mean"]["large"]["cycles"] if speed.exists() else None
+    found["cycles"] = speed["mean"]["large"]["cycles"] if speed else None
     found["start"] = float(cell(PAGE.read_text(), "`hello`", "`typhon run`, with compiling").removesuffix(" ms"))
     with tempfile.TemporaryDirectory() as folder:
         hello = Path(folder) / "hello"
@@ -95,11 +95,14 @@ def quality(coverage: Path | None, speed: Path) -> dict[str, float | None]:
     return found
 
 
-def measured(coverage: Path | None, speed: Path) -> Entry:
+def measured(coverage: Path | None, speed: Entry | None) -> Entry:
     command = ["git", "-C", ROOT, "log", "-1", "--abbrev=8", "--format=%h %cs"]
     commit, day = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split()
     progress = {part.name: [part.works, part.all] for part in count.parts()}
-    return {"commit": commit, "date": day, "progress": progress, "quality": quality(coverage, speed)}
+    computer = speed["computer"].split(",")[0] if speed else ""
+    return {
+        "commit": commit, "date": day, "computer": computer, "progress": progress, "quality": quality(coverage, speed),
+    }  # fmt: skip
 
 
 def shown(key: str, value: float | None) -> str:
@@ -195,6 +198,7 @@ def write(folder: Path, entries: list[Entry]) -> None:
     now = entries[-1]
     day = date.fromisoformat(now["date"])
     when = f"Measured at {now['commit']}, {day.day} {day:%B %Y}"
+    when += f", on {now['computer']}" if now.get("computer") else ""
     for mode, colors in COLORS.items():
         progress = picture("How much of Python works", progress_rows(entries), "Compared with CPython 3.15", colors)
         (folder / f"progress-{mode}.svg").write_text(progress)
@@ -210,7 +214,8 @@ def main() -> None:
     args = parser.parse_args()
     known = args.folder / "metrics.json"
     before = json.loads(known.read_text()) if known.exists() else []
-    entries = [*before, measured(args.coverage, args.folder / "speed.json")][-KEPT:]
+    speed = args.folder / "speed.json"
+    entries = [*before, measured(args.coverage, json.loads(speed.read_text())[-1] if speed.exists() else None)][-KEPT:]
     args.folder.mkdir(parents=True, exist_ok=True)
     write(args.folder, entries)
     print(as_text(entries))

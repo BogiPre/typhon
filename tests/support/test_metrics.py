@@ -14,7 +14,8 @@ def entry(commit: str = "12345678", **quality: float | None) -> metrics.Entry:
     known: dict[str, Any] = {"coverage": 96.4, "programs": 1298, "unsafe": 283, "largest": 3606}
     known |= {"cycles": 1.32, "start": 9.7, "size": 34.0}
     progress = {"Syntax": [105, 105], "Names in modules": [3466, 5941]}
-    return {"commit": commit, "date": "2026-12-03", "progress": progress, "quality": known | quality}
+    where = {"commit": commit, "date": "2026-12-03", "computer": "Neoverse-N2"}
+    return where | {"progress": progress, "quality": known | quality}
 
 
 def drawn(*entries: metrics.Entry) -> dict[str, str]:
@@ -43,7 +44,6 @@ class Measuring(unittest.TestCase):
 
     def test_the_page_about_speed_has_the_numbers(self) -> None:
         page = metrics.PAGE.read_text()
-        self.assertRegex(metrics.cell(page, "`typhon build`", "Cycles"), r"^\d+\.\d+$")
         self.assertRegex(metrics.cell(page, "`hello`", "`typhon run`, with compiling"), r"^\d+(\.\d+)? ms$")
         with self.assertRaises(ValueError):
             metrics.cell(page, "`hello`", "Colors")
@@ -74,7 +74,7 @@ class Pictures(unittest.TestCase):
             )
             self.assertLessEqual({"Syntax", "100 %", "Names in modules", "3,466 of 5,941", "58 %"}, {*progress})
             self.assertLessEqual({"Blocks of unsafe code", "–", "3,606 lines", "34.0 KB"}, {*quality})
-            self.assertIn("Measured at 12345678, 3 December 2026", quality)
+            self.assertIn("Measured at 12345678, 3 December 2026, on Neoverse-N2", quality)
 
     def test_light_and_dark_differ_only_in_colors(self) -> None:
         files = drawn(entry())

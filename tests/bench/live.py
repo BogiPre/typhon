@@ -165,7 +165,8 @@ def compared_with(entries: list[Entry]) -> str:
     text += f", compared with [`{before['commit']}`]({HOME}/commit/{before['commit']})"
     text += f", {now['later']} changes earlier. All of them did this together.\n" if now["later"] > 1 else ".\n"
     if is_other(before, now):
-        text += f"\nTyphon isn't all that changed: {before['computer']} with {before['tools']} measured the time before.\n"
+        earlier = f"{before['computer']} with {before['tools']}"
+        text += f"\nTyphon isn't all that changed: {earlier} measured the time before.\n"
     return text
 
 
@@ -178,10 +179,12 @@ def everything(now: Entry, cases: list[Case]) -> str:
     text = row(["Program", *MEASURES.values()]) + row(["---", *["--:"] * len(MEASURES)])
     for case in cases:
         if values := now["programs"].get(case.name):
-            links = (f"[{path.suffix[1:]}]({HOME}/blob/{now['commit']}/{path.relative_to(ROOT)})" for path in (case.python, case.rust))
-            text += row([f"`{case.name}` {' '.join(links)}", *(times(ours / rust) for ours, rust, _ in values.values())])
+            source = f"{HOME}/blob/{now['commit']}/{case.python.relative_to(ROOT).with_suffix('')}"
+            ratios = (times(ours / rust) for ours, rust, _ in values.values())
+            text += row([f"`{case.name}` [py]({source}.py) [rs]({source}.rs)", *ratios])
     for folder, means in now["mean"].items():
-        text += row([f"**Mean of the {FOLDERS[folder][0].lower()}**", *(f"**{times(means[name])}**" for name in MEASURES)])
+        title = f"Mean of the {FOLDERS[folder][0].lower()}"
+        text += row([f"**{part}**" for part in (title, *(times(means[name]) for name in MEASURES))])
     return text
 
 
