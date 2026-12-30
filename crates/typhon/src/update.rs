@@ -1,6 +1,6 @@
 //! `typhon update`: replaces this program with another version of it.
 
-use crate::{BAD_INPUT, usage};
+use crate::{BAD_INPUT, folders, usage};
 use std::env::{self, consts::EXE_SUFFIX};
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -8,8 +8,14 @@ use std::{fs, io};
 
 /// What installs Typhon also updates it. The script finds the version, and checks and tries what it
 /// downloads before it replaces anything.
-const SHELL: &str = "sh";
+#[cfg(not(windows))]
 const SCRIPT: &str = include_str!("../../../scripts/install.sh");
+#[cfg(windows)]
+const SCRIPT: &str = include_str!("../../../scripts/install.ps1");
+
+/// What runs the script, and the options before it.
+const SHELL: (&str, &[&str]) =
+    if cfg!(windows) { ("powershell", &["-NoProfile", "-NonInteractive", "-Command"]) } else { ("sh", &["-c"]) };
 
 /// Goes to the newest version, or to a certain one.
 pub fn update(version: Option<String>) -> ExitCode {
@@ -18,15 +24,16 @@ pub fn update(version: Option<String>) -> ExitCode {
 
 fn replace(version: Option<String>) -> io::Result<ExitCode> {
     // The shell may have found a link to it.
-    let program = env::current_exe()?.canonicalize()?;
+    let program = folders::usual(env::current_exe()?.canonicalize()?);
     if let Some(reason) = obstacle(&program) {
         return Err(io::Error::other(format!("`{}` {reason}", program.display())));
     }
     let permissions = program.metadata()?.permissions();
-    let mut shell = Command::new(SHELL);
-    shell.args(["-c", SCRIPT]).env("TYPHON_INSTALL_DIR", program.parent().unwrap_or(&program));
+    let (name, options) = SHELL;
+    let mut shell = Command::new(name);
+    shell.args(options).arg(SCRIPT).env("TYPHON_INSTALL_DIR", program.parent().unwrap_or(&program));
     shell.env("TYPHON_INSTALLED", env!("CARGO_PKG_VERSION")).env("TYPHON_VERSION", version.unwrap_or_default());
-    let status = shell.status().map_err(|problem| io::Error::other(format!("`{SHELL}`: {problem}")))?;
+    let status = shell.status().map_err(|problem| io::Error::other(format!("`{name}`: {problem}")))?;
     if !status.success() {
         // The script has said why.
         return Ok(ExitCode::from(BAD_INPUT));
