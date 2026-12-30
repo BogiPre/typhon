@@ -2,7 +2,7 @@ name: Windows try
 
 on:
   push:
-    branches: [feat/windows]
+    branches: [feat/windows-port]
 
 permissions:
   contents: read

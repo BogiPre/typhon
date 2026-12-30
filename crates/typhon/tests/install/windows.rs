@@ -63,7 +63,9 @@ fn installs_the_program() {
     let version = Command::new(place.typhon()).arg("--version").output().expect("it starts");
     assert_eq!(version.stdout, concat!("typhon ", env!("CARGO_PKG_VERSION"), "\n").as_bytes());
 
-    let folder = place.typhon().parent().expect("it has one").display().to_string();
+    // The folder for temporary files can have a short name, and the script names the whole one.
+    let installed = text.lines().find_map(|line| line.strip_prefix("Installed "));
+    let folder = installed.and_then(|path| path.strip_suffix(r"\typhon.exe")).expect("it says where");
     let path = |start: &str| format!("{start}{folder};{}", std::env::var("PATH").expect("there is one"));
     let text = place.installs(&[("PATH", &path(""))]);
     assert!(!text.contains("Environment") && !text.contains("another one"), "{text}");
