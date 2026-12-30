@@ -39,8 +39,8 @@ KEPT = 100
 type Value = list[float]  # Typhon's number, Rust's, and how far apart the runs are, as a part of the number
 type Values = dict[str, dict[str, Value]]  # for each program and each measure
 type Moves = dict[str, dict[str, float]]  # how much it moved, 0.1 for 10 % more
-# One commit: `commit`, `date`, `computer`, `tools`, `start`, `programs` with values, `mean`, and what has `changed` since
-# the one before, which can be more than one commit `later`.
+# One commit: `commit`, `date`, `computer`, `tools`, `start`, `programs` with values, `mean`, and what has `changed`
+# since the one before, which can be more than one commit `later`.
 type Entry = dict[str, Any]
 
 

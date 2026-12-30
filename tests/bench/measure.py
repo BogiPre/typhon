@@ -114,10 +114,12 @@ COUNTERS = {"memory": 30, "ran": 31, "cycles": 32}
 # What Linux calls these numbers in `perf_event_open`, and the number of that call.
 EVENTS = {"cycles": 0, "ran": 1}
 OPEN_EVENT = {"x86_64": 298, "aarch64": 241}
-# An option of `prctl`, which also counts for all programs that start from here.
-NO_HUGE_PAGES = 41
 # A shell that waits until these are ready, and then becomes the program.
 WAITING = ["sh", "-c", 'read -r _; exec "$@"', "sh"]
+if not IS_MAC:
+    # Linux gives a program random addresses. They decide whether a list can grow where it is, and so how much memory it
+    # needs. With this, all programs that start from here get the same addresses each time.
+    ctypes.CDLL(None).personality(0x0040000)
 
 
 def counters(process: int) -> Numbers:
@@ -186,12 +188,8 @@ def memory(command: list[str]) -> Numbers:
         return {"memory": once(command)[1]["memory"]}
     if not (between := shutil.which("time")):
         return {}
-    # Whether a program gets a page of 2 MB for its first few bytes depends on the address that the system picks.
-    prctl = ctypes.CDLL(None).prctl
-    prctl(NO_HUGE_PAGES, 1, 0, 0, 0)
     with tempfile.NamedTemporaryFile("r") as file:
         subprocess.run([between, "--format=%M", f"--output={file.name}", *command], capture_output=True)
-        prctl(NO_HUGE_PAGES, 0, 0, 0, 0)
         return {"memory": float(file.read().split()[-1]) * 1024}
 
 
