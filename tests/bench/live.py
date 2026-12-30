@@ -30,9 +30,9 @@ MEASURES = {
 }
 # How often a program runs for its instructions and cycles, and how often for its memory.
 RUNS, MEMORY_RUNS = 7, 5
-# A smaller difference is none. The same commit on several computers of GitHub differed by up to 0.9 % in instructions,
-# 0.1 % in those for compiling, and 6 % in cycles, even on the same processor.
-LEAST = {"ran": 0.01, "cycles": 0.1, "memory": 0.01, "size": 0.01, "building": 0.01}
+# A smaller difference is none. The same commit on several computers of GitHub differed by up to 1.1 % in instructions,
+# 0.1 % in those for compiling, 1.8 % in memory, and 13 % in cycles, even on the same processor.
+LEAST = {"ran": 0.01, "cycles": 0.15, "memory": 0.02, "size": 0.01, "building": 0.01}
 # So many commits stay in the history.
 KEPT = 100
 

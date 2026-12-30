@@ -119,10 +119,10 @@ your computer, because numbers of different computers have nothing to do with ea
 The last command writes [the page about speed](performance.md). The computer should have nothing else to do then.
 
 GitHub measures what gets merged, too, on a computer that others use as well. The time says nothing there, but the
-instructions of a program are nearly the same in every run. So a program has changed if its instructions, its memory,
-its size or the instructions for compiling it are different by at least 1 %, and by more than its runs differ. Cycles
-only count against those of the Rust program, which runs in turns with Typhon's. GitHub has several processors, so they
-are only compared on the same one, and from 10 % on.
+instructions of a program are nearly the same in every run. So a program has changed if its instructions, its size or
+the instructions for compiling it are different by at least 1 %, or its memory by 2 %, and by more than its runs differ.
+Cycles only count against those of the Rust program, which runs in turns with Typhon's. GitHub has several processors,
+so they are only compared on the same one, and from 15 % on.
 
 [A page with the history of every program](https://liteykin.github.io/typhon/) and a table on the branch `metrics` show
 the results. A comment tells the pull request if a program got better or worse. Where Linux may count, this does the

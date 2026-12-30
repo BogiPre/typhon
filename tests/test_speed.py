@@ -69,7 +69,7 @@ class Comparing(unittest.TestCase):
     def test_a_tiny_change_is_none(self) -> None:
         self.assertEqual(self.moves(values(ran=1000), values(ran=1009)), {})
         self.assertEqual(self.moves(values(ran=1000), values(ran=900)), {"ran": -0.1})
-        self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.6)), {})
+        self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.7)), {})
 
     def test_a_new_program_has_no_change(self) -> None:
         self.assertEqual(live.moves({}, {"fib": values()}), {})
