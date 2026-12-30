@@ -35,7 +35,7 @@ QUALITY = {
     "programs": ("Tests that match CPython", "{:,}"),
     "unsafe": ("Blocks of `unsafe` code", "{:,}"),
     "largest": ("Largest file", "{:,} lines"),
-    "ran": ("Instructions on ARM64, Rust is 1", "{:.2f}"),
+    "ran": ("Instructions, Rust is 1", "{:.2f}"),
     "start": ("Compile and run “hello”", "{:.1f} ms"),
     "size": ("A finished “hello”", "{:.1f} KB"),
 }
@@ -49,6 +49,7 @@ COLORS = {
 }
 # On a phone, a picture gets only a little smaller. On a larger screen, two fit next to each other, with a gap.
 WIDTH, GAP, FIRST, STEP = 390, 24, 56, 40
+SYSTEMS = {"aarch64": "ARM64", "arm64": "ARM64", "Darwin": "macOS"}
 
 
 def tests(folder: Path) -> int:
@@ -102,7 +103,7 @@ def measured(coverage: Path | None, speed: Entry | None) -> Entry:
     return {
         "commit": commit,
         "date": day,
-        "system": platform.system().replace("Darwin", "macOS"),
+        "system": " ".join(SYSTEMS.get(part, part) for part in (platform.machine(), platform.system())),
         "progress": {part.name: [part.works, part.all] for part in count.parts()},
         "quality": quality(coverage, speed),
     }
@@ -207,7 +208,7 @@ polyline {{ fill: none; stroke: {colors["quiet"]}; stroke-width: 1.5; stroke-lin
 def write(folder: Path, entries: list[Entry]) -> None:
     now = entries[-1]
     day = date.fromisoformat(now["date"])
-    when = f"Measured on {now['system']} at {now['commit']}, {day.day} {day:%B %Y}"
+    when = f"Measured on {now['system']} at {now['commit']}, {day.day} {day:%b %Y}"
     for mode, colors in COLORS.items():
         progress = picture("How much of Python works", progress_rows(entries), "Compared with CPython 3.15", colors)
         (folder / f"progress-{mode}.svg").write_text(progress)
