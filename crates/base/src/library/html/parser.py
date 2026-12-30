@@ -1,4 +1,4 @@
-# Later: HTMLParser.check_for_whole_start_tag HTMLParser.clear_cdata_mode HTMLParser.goahead HTMLParser.parse_bogus_comment HTMLParser.parse_comment HTMLParser.parse_declaration HTMLParser.parse_endtag HTMLParser.parse_html_declaration HTMLParser.parse_marked_section HTMLParser.parse_pi HTMLParser.parse_starttag HTMLParser.set_cdata_mode HTMLParser.updatepos
+# Later: HTMLParser.check_for_whole_start_tag HTMLParser.clear_cdata_mode HTMLParser.goahead HTMLParser.parse_bogus_comment HTMLParser.parse_comment HTMLParser.parse_declaration HTMLParser.parse_endtag HTMLParser.parse_html_declaration HTMLParser.parse_marked_section HTMLParser.parse_pi HTMLParser.parse_starttag HTMLParser.set_cdata_mode HTMLParser.updatepos attr_charref attrfind_tolerant charref commentabruptclose commentclose endendtag endtagfind endtagopen entityref html5_entities incomplete incomplete_charref interesting_normal locatestarttagend_tolerant locatetagend piclose starttagopen tagfind_tolerant
 # Tells a class about each part of a web page.
 from html import _end_of, _numbered, unescape
 from html.entities import html5

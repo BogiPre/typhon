@@ -264,7 +264,35 @@ class AssertionError(Exception): pass
 class AttributeError(Exception): pass
 class BufferError(Exception): pass
 class EOFError(Exception): pass
-class ImportError(Exception): pass
+class ImportError(Exception):
+    # Only what somebody has set, because `repr` shows a `None` too if it was set.
+    _own_name: tuple[str | None] | None = None
+    _own_path: tuple[str | None] | None = None
+
+    @property
+    def name(self) -> str | None:
+        return None if self._own_name is None else self._own_name[0]
+
+    @name.setter
+    def name(self, value: str | None) -> None:
+        self._own_name = (value,)
+
+    @property
+    def path(self) -> str | None:
+        return None if self._own_path is None else self._own_path[0]
+
+    @path.setter
+    def path(self, value: str | None) -> None:
+        self._own_path = (value,)
+
+    def __repr__(self) -> str:
+        shown = super().__repr__()
+        for part, given in (("name", self._own_name), ("path", self._own_path)):
+            if given is not None:
+                comma = "" if shown.endswith("()") else ", "
+                shown = f"{shown[:-1]}{comma}{part}={given[0]!r})"
+        return shown
+
 class ModuleNotFoundError(ImportError): pass
 class ImportCycleError(ImportError): pass
 class LookupError(Exception): pass

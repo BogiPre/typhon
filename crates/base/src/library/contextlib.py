@@ -1,3 +1,4 @@
+# Later: GenericAlias deque wraps
 from typing import AsyncContextManager, AsyncGenerator, Callable, Coroutine, Iterator, Never, Protocol, StrPath
 from contextlib import contextmanager
 from functools import wraps

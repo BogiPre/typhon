@@ -1,0 +1,7 @@
+error[E0901]: raising an exception while a `try` imports this file is not supported yet
+  --> tests/errors/imports/tried_file_that_raises/fragile.py:6:5
+   |
+ 6 |     raise ImportError("not here")
+   |     ^^^^^
+
+1 error in tests/errors/imports/tried_file_that_raises/fragile.py

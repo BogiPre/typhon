@@ -1,0 +1,44 @@
+error[E0901]: the module `idlelib` is not supported yet
+  --> .venv/lib/python3.15/site-packages/many.py:2:12
+   |
+ 2 |     import idlelib
+   |            ^^^^^^^
+   |
+  ::: main.py:3:1
+   |
+ 3 | import many
+   | ----------- the program imports it here
+   |
+   = note: this is in the package `many` 0.1 in `.venv`
+help: Typhon only reads the parts of a package that a program reaches, so the rest of it may work, and so may another version
+
+error[E0901]: the module `turtle` is not supported yet
+  --> .venv/lib/python3.15/site-packages/many.py:8:12
+   |
+ 8 |     import turtle
+   |            ^^^^^^
+   |
+  ::: main.py:3:1
+   |
+ 3 | import many
+   | ----------- the program imports it here
+   |
+   = note: this is in the package `many` 0.1 in `.venv`
+help: Typhon only reads the parts of a package that a program reaches, so the rest of it may work, and so may another version
+
+error[E0901]: the module `pydoc_data` is not supported yet
+   --> .venv/lib/python3.15/site-packages/many.py:14:12
+    |
+ 14 |     import pydoc_data
+    |            ^^^^^^^^^^
+    |
+   ::: main.py:3:1
+    |
+  3 | import many
+    | ----------- the program imports it here
+    |
+    = note: this is in the package `many` 0.1 in `.venv`
+    = note: there are 2 more problems in this package
+help: Typhon only reads the parts of a package that a program reaches, so the rest of it may work, and so may another version
+
+3 errors in .venv/lib/python3.15/site-packages/many.py

@@ -141,7 +141,7 @@ impl<'r, 'a> Owners<'r, 'a> {
     }
 
     /// Whether a word is the name of a variable, and not of an attribute or an argument.
-    fn is_variable(&self, at: usize) -> bool {
+    pub fn is_variable(&self, at: usize) -> bool {
         let kind = |at: usize| self.reader.kind(at);
         let is_part = at > 0 && kind(at - 1) == Some(Kind::Dot);
         let is_argument = kind(at + 1) == Some(Kind::Assign) && !starts_statement(&self.reader.words, at);
@@ -161,6 +161,17 @@ impl<'r, 'a> Owners<'r, 'a> {
     /// What a variable belongs to. `None` stands for the module.
     fn owner_of(&self, at: usize) -> Option<usize> {
         self.around(at).find(|&index| self.all[index].own.contains(&self.reader.text(at)))
+    }
+
+    /// The code whose variable this is. `None` stands for the module.
+    pub fn owner_code(&self, at: usize) -> Option<Range<usize>> {
+        self.owner_of(at).map(|index| self.all[index].code[0].clone())
+    }
+
+    /// The names of the parameters of the innermost function around a place.
+    pub fn params_at(&self, at: usize) -> impl Iterator<Item = &'a str> {
+        let params = self.function_at(at).map_or(&[][..], |index| &self.all[index].params);
+        params.iter().map(|&at| self.reader.text(at))
     }
 
     /// The variables of a function.

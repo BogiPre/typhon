@@ -38,6 +38,7 @@ type Outcome = Result<(bool, Option<Json>), String>;
 fn look_at_file(path: &str, strict: bool, json: bool) -> Outcome {
     let source = typing::with_typed_examples(load(path)?);
     let problems = front(&source, strict, false, |_| ()).err().unwrap_or_default();
+    let (source, problems) = typing::with_typed_packages(source, problems, strict);
     let is_fine = problems.is_empty();
     if json {
         return Ok((is_fine, Some(answers::problems(&[(source, problems)]))));
@@ -47,7 +48,7 @@ fn look_at_file(path: &str, strict: bool, json: bool) -> Outcome {
         say!("{}", answers::guesses(&source));
     } else {
         list(&source, &problems);
-        say_if_untyped(&problems, path);
+        say_if_untyped([(&source, &problems[..])], path);
     }
     Ok((is_fine, None))
 }
@@ -63,26 +64,26 @@ fn look_at_folder(path: &str, strict: bool, json: bool) -> Outcome {
         say!("{path}: no problems in {}\n", answers::files(project.count()));
     }
     show_left(&project, &left);
-    say_if_untyped(left.iter().flat_map(|(_, problems)| problems), path);
+    say_if_untyped(left.iter().map(|(source, problems)| (source, &problems[..])), path);
     Ok((is_fine, None))
 }
 
 fn fix(path: &str, change: Change, strict: bool, json: bool) -> Outcome {
     let mut project = Project::new(Path::new(path))?;
-    let (left, fixed) = project.fix(strict)?;
+    let left = project.fix(strict)?;
     if change == Change::Made {
         project.save()?;
     }
     let is_fine = project.is_done(&left);
     if json {
-        return Ok((is_fine, Some(answers::project(&project, &left, Some(fixed)))));
+        return Ok((is_fine, Some(answers::project(&project, &left, Some(project.fixed)))));
     }
     if change == Change::Shown {
         for (path, before, after) in project.changes() {
             say!("{}", typing::difference(path, &before, after));
         }
     } else {
-        say!("{}", answers::fixed(&project.notes, fixed, &left, answer_style()));
+        say!("{}", answers::fixed(&project.notes, project.fixed, &left, answer_style()));
     }
     show_left(&project, &left);
     Ok((is_fine, None))

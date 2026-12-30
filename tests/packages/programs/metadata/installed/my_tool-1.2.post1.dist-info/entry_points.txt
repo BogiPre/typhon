@@ -1,0 +1,6 @@
+[console_scripts]
+my-tool = my_tool:main
+
+[my_tool.plugins]
+# a comment
+own = my_tool:main [color]

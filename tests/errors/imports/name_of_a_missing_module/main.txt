@@ -1,0 +1,9 @@
+error[E0305]: there is no module `nowhere_to_be_found`
+  --> tests/errors/imports/name_of_a_missing_module/main.py:8:16
+   |
+ 8 |         import nowhere_to_be_found as json
+   |                ^^^^^^^^^^^^^^^^^^^
+   |
+help: this needs the file `nowhere_to_be_found.py` next to the program, or if it is a package: `uv venv` and `uv pip install nowhere_to_be_found` install it
+
+1 error in tests/errors/imports/name_of_a_missing_module/main.py

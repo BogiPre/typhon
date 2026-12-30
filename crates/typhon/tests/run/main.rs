@@ -12,6 +12,8 @@
 //! - `typing/`    has no types, and must get exactly those in the `.txt` file
 //! - `fixing/`    must be changed as the `.txt` file says
 //! - `answers/`   must be explained by `why` and `show` with exactly the `.txt` file
+//! - `packages/`  are projects with packages, which must behave the same or be rejected with the
+//!   message in the `.txt` file
 //!
 //! A test is a file, or a folder with several files around its `main.py`. All other folders only
 //! sort the tests by topic.
@@ -20,6 +22,7 @@
 
 mod building;
 mod messages;
+mod packages;
 mod programs;
 mod stops;
 mod typing;
@@ -39,10 +42,14 @@ struct Outcome {
     code: Option<i32>,
 }
 
-/// Typhon without its cache, which has a test of its own.
+/// Typhon without its cache, which has a test of its own, and without the packages of whoever runs
+/// the tests.
 fn typhon() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_typhon"));
     command.env("TYPHON_CACHE_DIR", "/dev/null");
+    for name in ["VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV"] {
+        command.env_remove(name);
+    }
     command
 }
 

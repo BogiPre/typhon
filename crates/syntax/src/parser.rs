@@ -34,6 +34,7 @@ mod enum_calls;
 mod enum_init;
 mod enums;
 mod examples;
+mod exports;
 mod fields;
 mod finals;
 mod flags;
@@ -56,6 +57,7 @@ mod nested;
 mod nothing;
 mod opened;
 mod operators;
+mod optional;
 mod overloads;
 mod packed;
 mod partials;
@@ -66,6 +68,7 @@ mod recovery;
 mod redirected;
 mod replaced;
 mod sentinels;
+pub mod settled;
 mod subclassed;
 mod templates;
 mod tests;
@@ -168,7 +171,7 @@ pub fn parse_partly(source: &Source) -> (Tree<'_>, Vec<Diagnostic>) {
 fn read(source: &Source, is_partly: bool) -> (Tree<'_>, Vec<Diagnostic>) {
     let start = || Parser { is_partly, ..Parser::new(source) };
     let (mut library, mut own, mut early, mut used) = (source.wanted().to_vec(), vec![], vec![], vec![]);
-    let mut set_up = vec![];
+    let (mut set_up, mut others) = (vec![], vec![]);
     let (mut parser, result) = loop {
         let mut parser = start();
         parser.used.clone_from(&used);
@@ -178,14 +181,23 @@ fn read(source: &Source, is_partly: bool) -> (Tree<'_>, Vec<Diagnostic>) {
         }
         parser.early.clone_from(&early);
         parser.set_up.clone_from(&set_up);
+        parser.others.clone_from(&others);
         let result = ready.and_then(|()| parser.whole_program());
-        // Most programs find out soon what else they need of the library, or never.
-        match parser.needs.take() {
+        // Most programs find out soon what else they need of the library, or never. Large packages
+        // need a lot, which is in vain if one of them has a problem.
+        let need = parser.needs.take();
+        if need.is_some()
+            && parser.problems.iter().any(|problem| source.files()[source.file_of(problem.main.span.lo)].is_installed)
+        {
+            break (parser, Ok(()));
+        }
+        match need {
             Some(Need::Library(file)) => library.push(file),
             Some(Need::Own(file, name)) => own.push((file, name)),
             Some(Need::Early(file)) => early.push(file),
             Some(Need::Used(what)) => used.push(what),
             Some(Need::SetUp(class)) => set_up.push(class),
+            Some(Need::Other(place)) => others.push(place),
             None => break (parser, result),
         }
     };
@@ -338,6 +350,12 @@ struct Parser<'a> {
     tests: Vec<u32>,
     /// Where the names of the classes are that have a `setUp` for tests, but are none themselves.
     set_up: Vec<u32>,
+    /// Each `if TYPE_CHECKING:` with another branch.
+    others: Vec<u32>,
+    /// Why the last import failed, if a program can handle that.
+    absent: Option<optional::Absent>,
+    /// Whether an import that is allowed to fail runs this file.
+    is_tried: bool,
     /// The classes with methods that the library finds by their names, and who finds them.
     finding: Vec<(u32, usize)>,
     /// The first entry of [`Tree::shared`] that belongs to it.
@@ -420,6 +438,8 @@ enum Need {
     Used(Used),
     /// The class with its name at this place has a `setUp` for the tests of another one.
     SetUp(u32),
+    /// The `if TYPE_CHECKING:` at this place has another branch.
+    Other(u32),
 }
 
 /// How much of the tree there was at some point.
@@ -462,7 +482,7 @@ fn finish<T: Copy>(from: usize, scratch: &mut Vec<T>, list: &mut Vec<T>) -> List
 }
 
 /// What the file with the exceptions has for itself, and what Python calls it.
-const PRIVATE: [(&str, &str); 29] = [
+const PRIVATE: &[(&str, &str)] = &[
     ("_text", "_text"),
     ("_args", "_args"),
     ("_cause", "_cause"),
@@ -477,6 +497,8 @@ const PRIVATE: [(&str, &str); 29] = [
     ("_shows_later", "_shows_later"),
     ("_make_texts", "_make_texts"),
     ("_shown_call", "_shown_call"),
+    ("_own_name", "_own_name"),
+    ("_own_path", "_own_path"),
     ("_values_in", "_values_in"),
     ("_value_at", "_value_at"),
     ("_quoted_at", "_quoted_at"),
@@ -567,6 +589,9 @@ impl<'a> Parser<'a> {
             in_tests: false,
             tests: vec![],
             set_up: vec![],
+            others: vec![],
+            absent: None,
+            is_tried: false,
             finding: vec![],
             first_shared: 0,
             exits: vec![],
@@ -969,10 +994,20 @@ impl<'a> Parser<'a> {
         }
         match self.tok.kind {
             Kind::Def => self.function(Above::default()),
-            Kind::If if self.depth == 0 && self.ahead.kind == Kind::Name && self.checks_types(self.ahead.sym) => {
+            Kind::If
+                if self.depth == 0
+                    && self.ahead.kind == Kind::Name
+                    && self.checks_types(self.ahead.sym)
+                    && !self.others.contains(&self.tok.lo) =>
+            {
                 self.imports_for_types()
             }
-            Kind::If => self.if_statement(),
+            Kind::If => {
+                if self.settled_if(&mut |parser| parser.lines_here("if"))? {
+                    return Ok(());
+                }
+                self.if_statement()
+            }
             Kind::While => {
                 let id = self.open();
                 self.advance();
@@ -1085,7 +1120,11 @@ impl<'a> Parser<'a> {
         let other = self.next_stmt();
         if self.is(Kind::Elif) {
             self.deeper()?;
-            self.if_statement()?;
+            let bound = self.bound.len();
+            if !self.settled_if(&mut |parser| parser.lines_here("elif"))? {
+                self.if_statement()?;
+            }
+            self.unbind(bound);
             self.depth -= 1;
         } else if self.is(Kind::Else) && self.ahead.kind == Kind::If {
             let span = Span::new(self.tok.lo, self.ahead.hi);
@@ -1141,7 +1180,7 @@ impl<'a> Parser<'a> {
                 let problem = Diagnostic::new("E0102", "this `except` is never reached", self.span(), "");
                 return Err(Box::new(problem.also(span, "this one handles everything, so it has to be the last")));
             }
-            catches_all = self.handler()?;
+            catches_all = self.handler(false)?;
         }
         let other = self.next_stmt();
         if other != handlers {
@@ -1161,8 +1200,9 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// `except classes as name:` and its block. Returns where it is if it handles everything.
-    fn handler(&mut self) -> Result<Option<Span>> {
+    /// `except classes as name:` and its block. Returns where it is if it handles everything. What
+    /// a handler imports is there after it if it runs in any case.
+    fn handler(&mut self, always_runs: bool) -> Result<Option<Span>> {
         let id = self.open();
         let word = self.advance();
         if self.is(Kind::Star) {
@@ -1186,7 +1226,11 @@ impl<'a> Parser<'a> {
             self.renamed.push((outer.sym, inner));
             name = Some(Name { sym: inner, at: outer.at });
         }
-        self.block("except")?;
+        if always_runs {
+            self.lines("except")?
+        } else {
+            self.block("except")?
+        }
         self.renamed.truncate(self.renamed.len() - name.is_some() as usize);
         self.close(id, StmtKind::Except { classes, name });
         Ok(classes.is_none().then_some(Span::new(word.lo, word.hi)))
@@ -1623,7 +1667,13 @@ impl<'a> Parser<'a> {
     /// Statements without a block, separated by semicolons.
     fn simple_line(&mut self) -> Result<()> {
         loop {
-            self.simple()?;
+            if !matches!(self.tok.kind, Kind::Import | Kind::From) {
+                self.simple()?;
+            } else if self.import_fails()? {
+                // Nothing after it in the same block runs.
+                self.pass_rest();
+                return Ok(());
+            }
             if !self.eat(Kind::Semicolon) || self.is(Kind::Newline) {
                 break;
             }
@@ -1750,8 +1800,10 @@ impl<'a> Parser<'a> {
                 self.close(id, StmtKind::Assert { test, message });
                 Ok(())
             }
-            Kind::Import | Kind::From => self.import(),
             Kind::Raise => {
+                if self.is_tried && !self.in_function {
+                    return unsupported("raising an exception while a `try` imports this file is", self.span());
+                }
                 self.need_prelude()?;
                 let id = self.open();
                 self.advance();

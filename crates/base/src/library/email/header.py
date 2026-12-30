@@ -1,3 +1,4 @@
+# Later: BSPACE EMPTYSTRING FWS MAXLINELEN NL SPACE SPACE8 USASCII UTF8 ecre fcre
 # Headers with other characters than ASCII, and how long ones are folded.
 from builtins.functions import _Iterator
 from binascii import Error

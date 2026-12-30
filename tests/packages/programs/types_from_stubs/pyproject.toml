@@ -1,0 +1,4 @@
+[project]
+name = "types-from-stubs"
+version = "1"
+dependencies = ["plain", "other"]

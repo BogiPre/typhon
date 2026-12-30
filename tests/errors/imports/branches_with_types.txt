@@ -1,0 +1,16 @@
+error[E0204]: `object` has no type parameters
+   --> tests/errors/imports/branches_with_types.py:11:21
+    |
+ 11 | def total(numbers: "Iterable[int]") -> int:
+    |                     ^^^^^^^^^^^^^
+
+error[E0201]: expected an `object`, found a `list[int]`
+   --> tests/errors/imports/branches_with_types.py:15:13
+    |
+ 11 | def total(numbers: "Iterable[int]") -> int:
+    |                     ------------- declared here
+...
+ 15 | print(total([1, 2]))
+    |             ^^^^^^ this is a `list[int]`
+
+2 errors in tests/errors/imports/branches_with_types.py

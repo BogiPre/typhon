@@ -1,4 +1,4 @@
-# Later: demo dircmp.methodmap dircmp.phase0 dircmp.phase1 dircmp.phase2 dircmp.phase3 dircmp.phase4 dircmp.phase4_closure
+# Later: demo dircmp.methodmap dircmp.phase0 dircmp.phase1 dircmp.phase2 dircmp.phase3 dircmp.phase4 dircmp.phase4_closure GenericAlias
 # Compares files and folders.
 import os
 import stat

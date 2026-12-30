@@ -4,6 +4,6 @@ error[E0305]: there is no module `numpy`
  3 | print(__import__("numpy").zeros(3))
    |                  ^^^^^^^
    |
-help: this needs the file `numpy.py` or `numpy/__init__.py` next to the program
+help: this needs the file `numpy.py` next to the program, or if it is a package: `uv venv` and `uv pip install numpy` install it
 
 1 error in tests/errors/imports/import_as_a_value.py

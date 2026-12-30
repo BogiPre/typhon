@@ -1,0 +1,18 @@
+error[E0101]: this string is never closed
+  --> tests/errors/imports/lines_with_an_import/main.py:3:7
+   |
+ 3 | print(")
+   |       ^ starts here
+
+error[E0901]: `lazy` for a file of your own is not supported yet
+  --> tests/errors/imports/lines_with_an_import/main.py:5:1
+   |
+ 5 | lazy import shapes
+   | ^^^^^
+   |
+help: read it right here
+   |
+ 5 | import shapes
+   | 
+
+2 errors in tests/errors/imports/lines_with_an_import/main.py

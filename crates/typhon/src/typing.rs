@@ -11,9 +11,10 @@ mod header;
 mod passing;
 mod tuples;
 
-use crate::{again, modules};
+use crate::again;
+use crate::modules::{self, Disk};
 use answers::Answers;
-pub use fixing::completed;
+pub use fixing::{completed, with_typed_packages};
 use header::Header;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
@@ -35,7 +36,9 @@ impl Group {
     fn own_files(&self, source: &Source) -> Vec<PathBuf> {
         match &self.files[..] {
             [(path, module)] if module.is_empty() => {
-                let is_own = |&file: &usize| !Source::is_library(file) && !source.is_made(file);
+                let is_own = |&file: &usize| {
+                    !Source::is_library(file) && !source.is_made(file) && !source.files()[file].is_installed
+                };
                 let files =
                     (0..source.files().len()).filter(is_own).map(|file| PathBuf::from(&source.files()[file].path));
                 files.filter(|file| file == path || file.starts_with(&self.roots[0])).collect()
@@ -45,6 +48,18 @@ impl Group {
     }
 }
 
+/// What types are for.
+#[derive(Clone, Copy, PartialEq)]
+enum Aim {
+    /// Knowing what is wrong with the files as they are. Only installed packages get types, because
+    /// nobody writes any into those.
+    Look,
+    /// Writing them into the files of the project.
+    Fix,
+    /// Running the program. Nobody sees them.
+    Run,
+}
+
 /// The files to check or fix.
 pub struct Project {
     groups: Vec<Group>,
@@ -52,15 +67,17 @@ pub struct Project {
     foreign: Vec<PathBuf>,
     /// The new text of each changed file.
     texts: BTreeMap<PathBuf, String>,
-    /// Whether the texts are only used for running the program, and never shown.
-    is_hidden: bool,
+    aim: Aim,
     /// Whether values that can be `None` need no test, because the source doesn't declare that they
     /// can.
     presumes: bool,
     pub notes: Vec<Note>,
+    /// How many problems are gone.
+    pub fixed: usize,
     /// What is wrong with the files that can't be read.
     pub skipped: Vec<String>,
     answers: Rc<Answers>,
+    disk: Rc<Disk>,
 }
 
 /// A type that was written into a file.
@@ -127,10 +144,10 @@ impl Project {
     pub fn new(path: &Path) -> Result<Project, String> {
         let more = modules::more_folders();
         let foreign = more.iter().filter(|folder| !is_below_here(folder)).cloned().collect();
-        let (texts, answers) = Default::default();
+        let (texts, answers, disk) = Default::default();
         let (groups, notes, skipped) = Default::default();
-        let mut project =
-            Project { groups, foreign, texts, is_hidden: false, presumes: false, notes, skipped, answers };
+        let (aim, presumes, fixed) = (Aim::Fix, false, 0);
+        let mut project = Project { groups, foreign, texts, aim, presumes, notes, fixed, skipped, answers, disk };
         if !path.is_dir() {
             let roots = path.parent().map(Path::to_path_buf).into_iter().chain(more).collect();
             project.groups.push(Group { files: vec![(path.to_path_buf(), String::new())], roots });
@@ -180,8 +197,8 @@ impl Project {
     }
 
     fn read(&self, path: &Path) -> io::Result<Text> {
-        let Some(text) = self.texts.get(path) else { return std::fs::read_to_string(path).map(Text::from) };
-        let written = if self.is_hidden { Some(std::fs::read_to_string(path)?) } else { None };
+        let Some(text) = self.texts.get(path) else { return self.disk.read(path).map(Text::from) };
+        let written = if self.is_hidden(path) { Some(self.disk.read(path)?) } else { None };
         Ok(Text { text: text.clone(), written })
     }
 
@@ -199,7 +216,7 @@ impl Project {
             if self.presumes {
                 source.presume();
             }
-            modules::load_from(&mut source, &group.roots, &|path| self.read(path))?;
+            modules::load_from(&mut source, &group.roots, &self.disk, &|path| self.read(path))?;
             Ok(source)
         };
         if let [(path, module)] = &group.files[..]
@@ -228,9 +245,11 @@ impl Project {
 
     /// The same files for another attempt.
     fn copy(&self) -> Project {
-        let (foreign, texts, answers) = (self.foreign.clone(), self.texts.clone(), self.answers.clone());
-        let (notes, is_hidden, presumes) = (self.notes.clone(), self.is_hidden, self.presumes);
-        Project { groups: vec![], foreign, texts, is_hidden, presumes, notes, skipped: vec![], answers }
+        let (foreign, texts) = (self.foreign.clone(), self.texts.clone());
+        let (answers, disk) = (self.answers.clone(), self.disk.clone());
+        let (notes, aim, presumes) = (self.notes.clone(), self.aim, self.presumes);
+        let (groups, skipped, fixed) = Default::default();
+        Project { groups, foreign, texts, aim, presumes, notes, fixed, skipped, answers, disk }
     }
 
     pub fn is_done(&self, left: &[Left]) -> bool {
@@ -505,12 +524,22 @@ impl Project {
         is_new
     }
 
-    /// Whether this file belongs to the project. Files of the library, of another project, and
-    /// those made from code in texts don't.
+    /// Whether this file can get types. Files of the library and those made from code in texts
+    /// can't, and nothing is written into the files of another project.
     fn can_write(&self, source: &Source, file: usize) -> bool {
-        let path = Path::new(&source.files()[file].path);
-        let is_foreign = || self.foreign.iter().any(|folder| path.starts_with(folder));
-        (self.is_hidden || !is_foreign()) && !source.is_made(file) && !Source::is_library(file)
+        let known = &source.files()[file];
+        let is_foreign = || self.foreign.iter().any(|folder| Path::new(&known.path).starts_with(folder));
+        let is_meant = match self.aim {
+            Aim::Look => known.is_installed,
+            Aim::Fix => known.is_installed || !is_foreign(),
+            Aim::Run => true,
+        };
+        is_meant && !source.is_made(file) && !Source::is_library(file)
+    }
+
+    /// Whether the new text of a file is only for the compiler, and never shown or written.
+    fn is_hidden(&self, path: &Path) -> bool {
+        self.aim != Aim::Fix || self.disk.is_installed(path)
     }
 
     fn edit(&mut self, source: &Source, mut edits: Vec<(Span, String)>) {

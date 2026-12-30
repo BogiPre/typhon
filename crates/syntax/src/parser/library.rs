@@ -32,7 +32,7 @@ const FLAGS: &str = "_flag_start _flag_all _flag_singles _flag_parts _flag_name 
     _flag_strict _flag_whole _flag_conform _flag_kept";
 
 /// What every exception has and few programs look at, with what that needs.
-const OF_ERRORS: [&str; 26] = [
+const OF_ERRORS: &[&str] = &[
     "__cause__",
     "__context__",
     "__suppress_context__",
@@ -62,13 +62,13 @@ const OF_ERRORS: [&str; 26] = [
 ];
 
 /// Those of them whose calls are left out too.
-const RARE_LINES: [&str; 2] = ["_make_texts", "_take_parts"];
+const RARE_LINES: &[&str] = &["_make_texts", "_take_parts"];
 
 /// What keeps the arguments of exceptions.
 const ARGUMENTS: &str = "_arguments _make_texts";
 
 /// What the text of a program has if it reads files as text.
-const READING: [&str; 5] = ["open", "read", "input", "stdin", "File"];
+const READING: &[&str] = &["open", "read", "input", "stdin", "File"];
 
 /// What the parser makes of something that has another name in a program.
 const OTHER_NAMES: &[(&str, &str)] = &[
@@ -667,7 +667,7 @@ impl Parser<'_> {
 }
 
 /// The classes of a module that have another name in Python.
-const SHOWN: [(&str, &[(&str, &str)]); 10] = [
+const SHOWN: &[(&str, &[(&str, &str)])] = &[
     ("argparse", &[("_InputType", "FileType"), ("_OutputType", "FileType")]),
     ("asyncio", &[("_AsCompleted", "_AsCompletedIterator"), ("_Gathering", "_GatheringFuture")]),
     (

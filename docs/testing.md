@@ -8,6 +8,7 @@ CPython 3.15 decides what is right: nearly every test runs there, too, and has t
 | `failures/` | Ends with the same exception and traceback |
 | `files/`, `folders/`, `unittest/` | The same with files and input, with `PYTHONPATH`, and as a report of `unittest` |
 | `errors/` | `typhon check` refuses it with the message in the `.txt` file |
+| `packages/` | Projects with installed packages, as uv leaves them. `programs/` do the same as in Python, and once they are built also without their environment. `errors/` get the message in the `.txt` file |
 | `strict/` | What strict mode accepts, and what it refuses |
 | `typing/`, `fixing/` | The changes of `typhon check --fix` are those in the `.txt` file |
 | `answers/` | `typhon why` says what is in the `.txt` file |

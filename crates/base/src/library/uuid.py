@@ -1,3 +1,4 @@
+# Later: Enum
 # Numbers with 128 bits that nobody else has.
 import os
 from argparse import ArgumentParser

@@ -52,7 +52,7 @@ pub const FLAG: &str = "\
     _iter_member_by_value_ _numeric_repr_ _singles_mask_";
 
 /// What the values of these types have besides.
-const TYPES: [(&str, &str); 18] = [
+const TYPES: &[(&str, &str)] = &[
     (
         "_lru_cache_wrapper",
         "__annotate__ __call__ __copy__ __deepcopy__ __dict__ __get__ __module__ __name__ __qualname__ \

@@ -1,0 +1,9 @@
+error[E0305]: there is no module `bs4`
+  --> main.py:6:8
+   |
+ 6 | import bs4
+   |        ^^^
+   |
+help: `uv add --script main.py beautifulsoup4` adds it to those at the start of the program
+
+1 error in main.py

@@ -1,0 +1,10 @@
+six
+
+[fast]
+speed @ https://example.com/speed.zip
+
+[:python_version < "3"]
+enum34
+
+[more:os_name == "nt"]
+winthing

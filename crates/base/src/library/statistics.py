@@ -1,4 +1,4 @@
-# Later: NormalDist kde kde_random median_grouped
+# Later: NormalDist kde kde_random median_grouped Decimal Fraction
 # Everything is exact up to the last step, as in Python: sums are whole numbers, and floats are
 # whole numbers of the smallest step among them.
 from collections import Counter

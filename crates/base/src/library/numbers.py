@@ -1,3 +1,4 @@
+# Later: ABCMeta abstractmethod
 # Which types are numbers, from the most general one to whole numbers.
 from builtins.values import complex
 from decimal import Decimal

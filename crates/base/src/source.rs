@@ -1,5 +1,6 @@
 //! Source files and places in them.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
@@ -63,7 +64,7 @@ const POSIX: &str = concat!(include_str!("library/posix.py"), include_str!("libr
 const POSIX: &str = concat!(include_str!("library/posix.py"), include_str!("library/posix/linux.py"));
 
 /// What Python brings along and is easiest to say in Python. A program only gets what it uses.
-const LIBRARY: [(&str, &str); 196] = [
+const LIBRARY: &[(&str, &str)] = &[
     ("builtins", include_str!("library/builtins.py")),
     ("io", include_str!("library/io.py")),
     // Nobody can import this one.
@@ -166,6 +167,8 @@ const LIBRARY: [(&str, &str); 196] = [
     ("html.entities", include_str!("library/html/entities.py")),
     ("html.parser", include_str!("library/html/parser.py")),
     ("http", include_str!("library/http.py")),
+    ("importlib", include_str!("library/importlib.py")),
+    ("importlib.metadata", include_str!("library/importlib/metadata.py")),
     ("ipaddress", include_str!("library/ipaddress.py")),
     ("itertools", include_str!("library/itertools.py")),
     ("errno", include_str!("library/errno.py")),
@@ -284,6 +287,8 @@ pub struct File {
     pub module: String,
     /// Whether this is the `__init__.py` of a folder.
     pub is_package: bool,
+    /// Whether a tool such as uv has put it there, and not the user.
+    pub is_installed: bool,
     /// Its place in [`Source::padded`].
     lo: usize,
     hi: usize,
@@ -394,8 +399,14 @@ pub struct Source {
     files: Vec<File>,
     /// Other names for some of them, because folders can be seen from several places.
     also: Vec<(String, usize)>,
+    /// Modules that aren't written in Python, and their files.
+    compiled: Vec<(String, String)>,
+    /// For each installed file: names that it certainly has, and that nobody asks it for.
+    unasked: HashMap<usize, HashSet<String>>,
     /// The files of the library that somebody seems to import.
     wanted: Vec<usize>,
+    /// Those that got more code for this program.
+    extended: Vec<usize>,
     /// Their texts, each followed by [`Source::PADDING`] zero bytes.
     padded: String,
     /// The file with the examples in the docstrings of the one that is run, if it runs them.
@@ -455,7 +466,10 @@ impl Clone for Source {
         Source {
             files: self.files.clone(),
             also: self.also.clone(),
+            compiled: self.compiled.clone(),
+            unasked: self.unasked.clone(),
             wanted: self.wanted.clone(),
+            extended: self.extended.clone(),
             padded: self.padded.clone(),
             examples: self.examples,
             all_examples: self.all_examples.clone(),
@@ -486,6 +500,7 @@ impl Source {
         self.padded == other.padded
             && self.files == other.files
             && self.also == other.also
+            && self.compiled == other.compiled
             && self.wanted == other.wanted
             && self.presumes == other.presumes
             && self.examples == other.examples
@@ -523,7 +538,10 @@ impl Source {
         let mut source = Source {
             files: vec![],
             also: vec![],
+            compiled: vec![],
+            unasked: HashMap::new(),
             wanted: vec![],
+            extended: vec![],
             padded: String::new(),
             examples: None,
             all_examples: vec![],
@@ -582,7 +600,8 @@ impl Source {
         let lo = self.padded.len();
         self.pad(text);
         self.common = OnceLock::new();
-        self.files.push(File { path, module, is_package, lo, hi: lo + text.len(), written: None });
+        let hi = lo + text.len();
+        self.files.push(File { path, module, is_package, is_installed: false, lo, hi, written: None });
     }
 
     fn pad(&mut self, text: &str) {
@@ -658,11 +677,24 @@ impl Source {
         &self.all_examples[index]
     }
 
-    /// Adds functions to `struct` for the formats that the program has. All files after it move, so
-    /// nobody can know a place in one of them before.
+    /// Adds functions to `struct` for the formats that the program has.
     pub fn add_packed(&mut self, text: &str, mut packed: Vec<Packed>) {
         let file = self.module("struct").expect("it is a part of the library");
+        let at = self.files[file].hi;
+        self.extend(file, text);
+        let moved = |byte: u32| if byte as usize >= at { byte + text.len() as u32 } else { byte };
+        for packed in &mut packed {
+            packed.call = moved(packed.call);
+            packed.format = Span::new(moved(packed.format.lo), moved(packed.format.hi));
+        }
+        self.packed = packed;
+    }
+
+    /// Adds code to a file of the library. All files after it move, so nobody can know a place in
+    /// one of them before.
+    pub fn extend(&mut self, file: usize, text: &str) {
         let (at, more) = (self.files[file].hi, text.len());
+        self.extended.push(file);
         self.padded.insert_str(at, text);
         self.files[file].hi += more;
         for file in &mut self.files[file + 1..] {
@@ -674,11 +706,12 @@ impl Source {
             let spans = example.lines.iter_mut().map(|line| &mut line.0).chain(&mut example.instead);
             spans.for_each(|span| *span = moved_span(*span));
         }
-        for packed in &mut packed {
-            (packed.call, packed.format) = (moved(packed.call), moved_span(packed.format));
-        }
         self.folders.iter_mut().for_each(|at| *at = moved(*at));
-        self.packed = packed;
+    }
+
+    /// The files of the library that have more code for this program.
+    pub fn extended(&self) -> &[usize] {
+        &self.extended
     }
 
     /// The calls of the functions of `struct`.
@@ -741,10 +774,11 @@ impl Source {
         self.presumes = true;
     }
 
-    /// Whether this is so at a place. Examples only show what happens, so they need no tests.
+    /// Whether this is so at a place. Examples only show what happens, so they need no tests, and
+    /// nobody can add any to an installed package.
     pub fn presumes(&self, byte: u32) -> bool {
         let file = self.file_of(byte);
-        self.presumes && !Source::is_library(file) || self.examples == Some(file)
+        self.presumes && !Source::is_library(file) || self.examples == Some(file) || self.files[file].is_installed
     }
 
     /// Whether the compiler wrote a file, from what is in texts of the user.
@@ -908,6 +942,47 @@ impl Source {
         own.or_else(|| self.also.iter().find(|(also, _)| also == name).map(|also| also.1))
     }
 
+    /// Notes that the last file belongs to an installed package.
+    pub fn set_installed(&mut self) {
+        self.files.last_mut().expect("it was just added").is_installed = true;
+    }
+
+    /// Leaves a part of a file out. Everything else stays where it is. In a block, something has to
+    /// be left.
+    pub fn leave_out(&mut self, span: Span, in_block: bool) {
+        let part = span.lo as usize..span.hi as usize;
+        let mut rest: String = self.padded[part.clone()].bytes().map(|c| if c == b'\n' { '\n' } else { ' ' }).collect();
+        if in_block {
+            // A line that breaks in the first letters can have a `pass` further down.
+            let at = rest.find("    ").unwrap_or(0);
+            rest.replace_range(at..at + 4, "pass");
+        }
+        self.padded.replace_range(part, &rest);
+        self.common = OnceLock::new();
+    }
+
+    /// Notes names that files certainly have, although nobody needs them.
+    pub fn leave_unasked(&mut self, names: Vec<(usize, String)>) {
+        for (file, name) in names {
+            self.unasked.entry(file).or_default().insert(name);
+        }
+    }
+
+    /// Whether an import can leave out this name of a file, because nobody uses it.
+    pub fn is_unasked(&self, file: usize, name: &str) -> bool {
+        self.unasked.get(&file).is_some_and(|names| names.contains(name))
+    }
+
+    /// Notes that a module is there, but not as Python. Its file has machine code.
+    pub fn add_compiled(&mut self, module: &str, path: impl Into<String>) {
+        self.compiled.push((module.to_string(), path.into()));
+    }
+
+    /// The file of a module that isn't Python.
+    pub fn compiled(&self, module: &str) -> Option<&str> {
+        self.compiled.iter().find(|(name, _)| name == module).map(|(_, path)| &path[..])
+    }
+
     /// Gives a file another name for imports.
     pub fn name(&mut self, module: &str, file: usize) {
         self.also.push((module.to_string(), file));
@@ -993,6 +1068,13 @@ impl Source {
     /// starts with a list, where `f(x)` is the parameter `x` of `f`.
     pub fn is_later(&self, file: usize, name: &str) -> bool {
         Source::is_library(file) && self.listed(file, "Later").any(|later| later == name)
+    }
+
+    /// Whether an installed file has Typhon's own code instead of what is in the package. That may
+    /// lack names which the real one has.
+    pub fn is_replaced(&self, file: usize) -> bool {
+        let file = &self.files[file];
+        file.is_installed && &*file.module == "typing_extensions"
     }
 
     /// What a file of the library has that Python only knows on another system.

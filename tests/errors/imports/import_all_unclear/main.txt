@@ -1,0 +1,7 @@
+error[E0901]: importing everything from `names`, with an `__all__` like that, is not supported yet
+  --> tests/errors/imports/import_all_unclear/main.py:3:19
+   |
+ 3 | from names import *
+   |                   ^
+
+1 error in tests/errors/imports/import_all_unclear/main.py

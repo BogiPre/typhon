@@ -1,4 +1,4 @@
-# Later: main
+# Later: main EMPTYSTRING ESCAPE HEX MAXLINESIZE ishex
 # Text for mail, in which all but the plainest bytes are written as `=` and two digits.
 from binascii import a2b_qp, b2a_qp
 from io import BufferedIOBase

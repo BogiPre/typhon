@@ -1,3 +1,4 @@
+# Later: contentmanager headerregistry
 # Reads messages from texts, bytes and files.
 from builtins.mail import Message, Policy, compat32
 from builtins.mail_parser import _Makes, _ReadsBytes, _ReadsText, _all_bytes, _all_text, _read_as, _read_message

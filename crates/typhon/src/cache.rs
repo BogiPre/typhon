@@ -40,7 +40,7 @@ impl Cache {
         let mut hasher = compiler()?;
         // A program can read this path with `__file__`.
         hasher.add_bytes(source.full_path(Source::MAIN).as_bytes());
-        for file in files() {
+        for file in files().chain(source.extended().iter().copied()) {
             hasher.add_bytes(source.files()[file].path.as_bytes());
             hasher.add_bytes(source.text_of(file).as_bytes());
         }

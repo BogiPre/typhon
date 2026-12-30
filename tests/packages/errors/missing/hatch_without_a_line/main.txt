@@ -1,0 +1,9 @@
+error[E0305]: there is no module `bs4`
+  --> main.py:3:8
+   |
+ 3 | import bs4
+   |        ^^^
+   |
+help: add `beautifulsoup4` to the `dependencies` in `pyproject.toml`, and `hatch run typhon run main.py` installs it
+
+1 error in main.py

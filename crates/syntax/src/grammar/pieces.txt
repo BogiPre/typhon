@@ -1,0 +1,264 @@
+# What Python 3.15 says about pieces of code. Every \n stands for a new line.
+fine  f(*x for x in xs)
+fine  (*x for x in xs)
+fine  [*x for x in xs]
+fine  {*x for x in xs}
+fine  {**x for x in xs}
+fine  x = *a,
+fine  x[*a]
+fine  print(*a if b else c)
+fine  for x in *a, b: pass
+fine  (x async for x in y)
+fine  def f():\n (await x for x in y)
+fine  def f(): f(await x for x in y)
+fine  lambda: (yield)
+fine  x = lambda *, a: 1
+fine  with (a, b): pass
+fine  with (a as b): pass
+fine  with a as (b, c): pass
+fine  del (a), [b], (c, d)
+fine  (a) = 1
+fine  (a): int = 1
+fine  [a, b] = c = 1
+fine  if a := 1: pass
+fine  x[a := 1]
+fine  x[a:=1, b:=2]
+fine  {a := 1}
+fine  f(a := 1)
+fine  [a := 1, 2]
+fine  x = (a := 1)
+fine  for (a) in b: pass
+fine  for a.b, c[0] in b: pass
+fine  for *a, b in c: pass
+fine  *a, = b
+fine  try:\n x\nexcept a, b: y
+fine  from . import *
+fine  from .. import (a, b,)
+fine  import a.b as c, d
+fine  global a
+fine  x if y else lambda: 1
+fine  a.b: int
+fine  a[0]: int = 3
+fine  f().x = 1
+fine  @a := b\ndef f(): pass
+fine  async def f():\n return [await x for x in y]
+fine  def f(*, a=1, b): pass
+fine  f(a=1, *b)
+fine  type X = int
+fine  type X[T] = T
+fine  type = 3
+fine  type (x)
+fine  match = 1
+fine  match(x)
+fine  match x:\n case 1: pass
+fine  match x:\n case 1 | 2 as y if z: pass
+fine  match x, y:\n case 1, *_: pass
+fine  match *x, y:\n case _: pass
+fine  lazy import a
+fine  x = f"{a!r:>{w}}" "b"
+fine  async def f():\n (await x for y in z)
+fine  class A:\n def f(self):\n  x = 1\n  class B:\n   nonlocal x
+fine  match x:\n case +0 | -1 | -1+2j: pass
+fine  match x:\n case [*rest]: pass\n case {'a': 1, **more}: pass\n case A(1, b=2): pass\n case (a.b | None) as c: pass\n case 'a' 'b': pass\n case []: pass\n case (1, 2): pass
+fine  while x:\n break\nelse:\n continue_ = 1
+fine  for x in y:\n continue
+fine  try: x\nfinally: y
+fine  try: x\nexcept* a as b: y\nelse: z\nfinally: w
+fine  x[1:2, ::3, ...]
+fine  x = yield_ = 1
+fine  def f():\n x = yield\n yield from y\n return *a, b
+fine  def f(a: int = 1, /, b=2, *c: *D, d, e=3, **g) -> int: ...
+fine  async def f():\n async with a as b, c: pass\n async for x in y: await z\n return [x async for x in y]
+fine  raise A from b
+fine  assert a, b
+fine  x = a if b else c, not d, -e ** f @ g
+fine  x = {**a, 'b': 1, }, {*a, b}, {}, ()
+fine  x = 'a' f'{b!r:>{c}}' f'{d=}'
+fine  x = b'a' b'b'
+fine  del a.b, c[0]
+fine  x: list[int] = []
+fine  a.b += 1
+fine  with a, b as c: pass
+fine  if a: pass\nelif b: pass\nelse: pass
+fine  import a.b.c as d; from ...a.b import c as d, e
+fine  try:\n pass\nexcept (a, b) as c:\n pass
+fine  a <<= 1
+fine  x = a not in b is not c
+fine  print(*a, **b, c=1)
+fine  for *a, in c: pass
+fine  [x for *x, in y]
+fine  match x:\n case *a,: pass
+fine  match x:\n case (*a,): pass
+fine  match x:\n case [*a]: pass
+fine  match x:\n case {'b': 1, **a,}: pass
+fine  match x:\n case A(1, b=2,): pass
+fine  (x for x in y if await z)
+fine  (x for x in y for z in await x)
+fine  f(x for x in y if await z)
+fine  class A((x for x in y)): pass
+fine  {a := 1, b}
+fine  {a: (b := 1)}
+fine  x[a, *b, 1:2]
+fine  def f():\n return (x async for x in y if await x)
+wrong f(**x for x in xs)
+wrong x = *a
+wrong f((*a))
+wrong x[*a:1]
+wrong x = (yield)
+wrong return
+wrong [x async for x in y]
+wrong def f():\n [x async for x in y]
+wrong def f():\n (x for x in await y)
+wrong x = lambda *: 1
+wrong class A(x for x in y): pass
+wrong with (yield): pass
+wrong del f()
+wrong del a + b
+wrong a, b += 1
+wrong (a, b): int
+wrong f() = 1
+wrong a = b := 1
+wrong {a := 1: 2}
+wrong {1: a := 2}
+wrong f(a, b=c := 1)
+wrong assert a := 1
+wrong lambda: a := 1
+wrong for f() in b: pass
+wrong for *a in c: pass
+wrong *a = b
+wrong try:\n x\nexcept a, b as c: y
+wrong try: x\nexcept: y\nexcept z: y
+wrong try: x\nexcept* a: break
+wrong from a import b,
+wrong import a,
+wrong print(a b)
+wrong x = 1 if 2
+wrong not x = 1
+wrong a < b = 1
+wrong -a = 1
+wrong a if b else c = 1
+wrong @a\nx = 1
+wrong async def f():\n yield from x
+wrong def f(a, a): pass
+wrong def f(a=1, b): pass
+wrong def f(*a, *b): pass
+wrong def f(**a, b): pass
+wrong def f(a, /, b, /): pass
+wrong def f(/): pass
+wrong def f(*, **k): pass
+wrong def f(a, *): pass
+wrong f(a=1, b)
+wrong f(**a, b)
+wrong f(**a, *b)
+wrong f(a for a in b, c)
+wrong f(c, a for a in b)
+wrong f(a for a in b,)
+wrong def f():\n lazy import a
+wrong x = "a" b"b"
+wrong x = f"{a b}"
+wrong x = t"a" "b"
+wrong if x:\npass
+wrong if x:\n pass\n  pass
+wrong def f():\n return\n  x
+wrong x = (1
+wrong class A: return
+wrong break
+wrong for x in y:\n def f(): continue
+wrong lambda a, a: 1
+wrong match x:\n case a: pass\n case +a: pass
+wrong match x:\n case {**a, 'b': 1}: pass
+wrong match x:\n case A(b=1, 2): pass
+wrong match x:\n case [*a, *b]: pass
+wrong try: x
+wrong else: x
+wrong elif x: y
+wrong with a as b(): pass
+wrong with : pass
+wrong for x in : pass
+wrong for in x: pass
+wrong while : pass
+wrong raise from a
+wrong assert
+wrong del
+wrong import
+wrong from a import
+wrong from a import (b, c
+wrong from a import (b, c) d
+wrong class A[: pass
+wrong class : pass
+wrong def (a): pass
+wrong def f(a: pass
+wrong def f(): \n
+wrong x = {a: 1, b}
+wrong x = {a, b: 1}
+wrong x = {**a, *b}
+wrong x[]
+wrong x = a.1
+wrong x = a..b
+wrong async x
+wrong async def f(): \n async if a: pass
+wrong await x
+wrong x = not
+wrong a := 1
+wrong x = 1 2
+wrong @\ndef f(): pass
+wrong try: x\nfinally: y\nelse: z
+wrong try: x\nexcept a: y\nexcept* b: z
+wrong try: x\nexcept*: y
+wrong type X[T = int
+wrong if x\n pass
+wrong x = f'{}'
+wrong x = f'{a'
+wrong 1 = x
+wrong None = 1
+wrong a = None = 1
+wrong True: int = 1
+wrong 'a' += 1
+wrong ...  = 1
+wrong def f(None): pass
+wrong f(None=1)
+wrong f(a.b=1)
+wrong import a.b as c.d
+wrong from a import b.c
+wrong from a import b as c.d
+wrong global
+wrong nonlocal x
+wrong class A:\n nonlocal x
+wrong for x, in y pass
+wrong x = [1, 2
+wrong x = 1)
+wrong x = [1)
+wrong a, b: int
+wrong (yield) = 1
+wrong yield
+wrong def f():\n (yield) = 1
+wrong return x
+wrong lambda x: yield
+wrong x = *
+wrong *a
+wrong print(* a b)
+wrong f(**)
+wrong f(*)
+wrong def f(a=): pass
+wrong def f(a:): pass
+wrong def f() ->: pass
+wrong [x for x y]
+wrong [for x in y]
+wrong [x for x in]
+wrong [x for x in y if]
+wrong {x: y for}
+wrong (x for x in y, z)
+wrong x = 1 +
+wrong x = + 
+wrong x = a if b
+wrong x = a if b else
+wrong x[a:=1:2]
+wrong [x for *x in y]
+wrong match x:\n case *a: pass
+wrong match x:\n case (*a): pass
+wrong match x:\n case *a, *b: pass
+wrong await a, (x for x in y)
+wrong [await x for x in y]
+wrong [(await x for x in y), await z]
+wrong class A(*x for x in y): pass
+wrong f((await x), (x for x in y))

@@ -1,0 +1,11 @@
+shapes-2.1.0.dist-info/INSTALLER,sha256=5hhM4Q4mYTT9z6QB6PGpUAW81PGNFrYrdXMj4oM_6ak,2
+shapes-2.1.0.dist-info/METADATA,sha256=xPvJ5Ug9dJX-r-FO2kmfdTu38uogNGlEr3R2PkiaNZ8,50
+shapes-2.1.0.dist-info/RECORD,,
+shapes-2.1.0.dist-info/REQUESTED,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+shapes-2.1.0.dist-info/WHEEL,sha256=RTrEtF74fg6TaiB0One2Tb6kvS4bVo-VvSljklQr7yg,87
+shapes/__init__.py,sha256=uX7vAOQnW4O1kiKcwBt8b6nkwuQq3rfL5Yg5pW7wA7w,431
+shapes/_box.py,sha256=bXsU_iwEDeqKHV3iKo3DPxK3c8ncNEUyq2rvScK08g0,406
+shapes/_slow.py,sha256=5OD0b1LPuwVs1n1ar89CnEzVht8rtFD6vHTjSqg9fZE,262
+shapes/extra/__init__.py,sha256=fuG-7DImTPek9jvn5aSixFLbMY5Ed--LNCT53WFX0zk,57
+shapes/extra/round.py,sha256=ZwBElih-VHqvULZgMu60cg19LL3Yzl04QIXP0DZ4CNQ,121
+shapes/py.typed,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0

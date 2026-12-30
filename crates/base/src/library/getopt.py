@@ -1,3 +1,4 @@
+# Later: do_longs do_shorts long_has_args short_has_arg
 # Options as C programs have them: single letters after `-`, and words after `--`.
 import os
 def RefuseLater(allowed: bool, text: str) -> None: ...

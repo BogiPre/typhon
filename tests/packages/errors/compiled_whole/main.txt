@@ -1,0 +1,10 @@
+error[E0901]: `native_thing`, which is written in C or the like, is not supported yet
+  --> main.py:3:6
+   |
+ 3 | from native_thing import run
+   |      ^^^^^^^^^^^^
+   |
+   = note: it is in the package `Native-Thing` 0.9 in `.venv`
+help: a program with it needs Python itself, or another package that has only Python code
+
+1 error in main.py

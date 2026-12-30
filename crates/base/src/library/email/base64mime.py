@@ -1,3 +1,4 @@
+# Later: CRLF EMPTYSTRING MISC_LEN NL b64encode
 # Base64 for the headers and the bodies of messages.
 from binascii import a2b_base64, b2a_base64
 

@@ -4,7 +4,7 @@
 //! A problem that is left after one round can have such a fix too, so this goes on until there are
 //! no new ones.
 
-use super::{Group, Left, MOST_ROUNDS, Project, with_typed_examples};
+use super::{Aim, Group, Left, MOST_ROUNDS, Project, with_typed_examples};
 use crate::front;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,82 +21,106 @@ pub fn completed(source: Source, problems: Vec<Diagnostic>) -> Left {
     let lacks_types = problems.iter().any(|problem| problem.code == "E0204");
     // A type can also be too narrow, such as `float` for an `int`.
     let can_help = |problem: &Diagnostic| ["E0201", "E0202", "E0203"].contains(&problem.code);
-    if !lacks_types && !problems.iter().any(can_help) {
+    if !lacks_types && !problems.iter().any(can_help) || is_unreadable(&source) {
         return (source, problems);
     }
-    let complete = || -> Result<Left, String> {
-        let mut project = Project::new(Path::new(source.path()))?;
-        (project.is_hidden, project.presumes) = (true, lacks_types);
-        let group = project.groups.pop().expect("a file has one");
-        let (mut left, _) = project.fix_group(&group, false)?;
-        if left.1.is_empty() {
-            left.0 = with_typed_examples(project.load(&group)?);
-        }
-        Ok(left)
-    };
-    match complete() {
+    match complete(&source, Aim::Run, lacks_types, false) {
         // If the source has all types, its own problems are shown.
         Ok(left) if left.1.is_empty() || lacks_types => left,
         _ => (source, problems),
     }
 }
 
+/// The same for nothing but the installed packages. The files of the user stay as they are.
+pub fn with_typed_packages(source: Source, problems: Vec<Diagnostic>, strict: bool) -> Left {
+    if !has_untyped_packages(&source, &problems) {
+        return (source, problems);
+    }
+    complete(&source, Aim::Look, false, strict).unwrap_or((source, problems))
+}
+
+fn complete(source: &Source, aim: Aim, presumes: bool, strict: bool) -> Result<Left, String> {
+    let mut project = Project::new(Path::new(source.path()))?;
+    (project.aim, project.presumes) = (aim, presumes);
+    let group = project.groups.pop().expect("a file has one");
+    let mut left = project.fix_group(&group, strict)?;
+    if left.1.is_empty() {
+        left.0 = with_typed_examples(project.load(&group)?);
+    }
+    Ok(left)
+}
+
+fn has_untyped_packages(source: &Source, problems: &[Diagnostic]) -> bool {
+    let is_one = |problem: &Diagnostic| {
+        problem.code == "E0204" && source.files()[source.file_of(problem.main.span.lo)].is_installed
+    };
+    problems.iter().any(is_one) && !is_unreadable(source)
+}
+
+/// Whether the parser has problems that no type solves, such as a module that is missing.
+fn is_unreadable(source: &Source) -> bool {
+    let parsed = typhon_syntax::parse(source);
+    parsed.is_err_and(|problems| problems.iter().any(|problem| problem.code != "E0204"))
+}
+
 impl Project {
     /// Finds all problems, and changes nothing.
     pub fn look(&mut self, strict: bool) -> Result<Vec<Left>, String> {
+        self.aim = Aim::Look;
         let look = |group: &Group| {
             let source = with_typed_examples(self.source(group)?);
             let problems = front(&source, strict, false, |_| ()).err().unwrap_or_default();
-            Ok((source, problems))
+            match has_untyped_packages(&source, &problems) {
+                true => self.copy().fix_group(group, strict),
+                false => Ok((source, problems)),
+            }
         };
         self.groups.iter().map(look).collect()
     }
 
-    /// Writes all types and applies all safe fixes. Returns what is left to do, and how many
-    /// problems are gone.
-    pub fn fix(&mut self, strict: bool) -> Result<(Vec<Left>, usize), String> {
+    /// Writes all types and applies all safe fixes. Returns what is left to do.
+    pub fn fix(&mut self, strict: bool) -> Result<Vec<Left>, String> {
         let groups = std::mem::take(&mut self.groups);
-        let (mut all, mut fixed) = (vec![], 0);
-        for group in &groups {
-            let (left, count) = self.fix_group(group, strict)?;
-            all.push(left);
-            fixed += count;
-        }
+        let all = groups.iter().map(|group| self.fix_group(group, strict)).collect::<Result<_, _>>()?;
         self.groups = groups;
+        let disk = self.disk.clone();
+        self.texts.retain(|path, _| !disk.is_installed(path));
+        self.notes.retain(|note| !disk.is_installed(Path::new(&note.path)));
         self.mark_guesses();
-        Ok((all, fixed))
+        Ok(all)
     }
 
-    fn fix_group(&mut self, group: &Group, strict: bool) -> Result<(Left, usize), String> {
-        let mut fixed = 0;
+    fn fix_group(&mut self, group: &Group, strict: bool) -> Result<Left, String> {
         for turn in 1.. {
             let untyped = self.work_on(group)?;
-            let (mut left, count) = self.change_group(group, strict)?;
-            fixed += count;
-            if count > 0 {
+            let (mut left, has_changed) = self.change_group(group, strict)?;
+            if has_changed {
                 left = self.without_none(group, strict, left)?;
             }
             // The search for types knows more about those that are missing.
-            if count == 0 && !untyped.1.is_empty() {
-                return Ok((untyped, fixed));
+            if !has_changed && !untyped.1.is_empty() {
+                return Ok(untyped);
             }
-            if count == 0 || left.1.is_empty() || turn == MOST_TURNS {
-                return Ok((left, fixed));
+            if !has_changed || left.1.is_empty() || turn == MOST_TURNS {
+                return Ok(left);
             }
         }
         unreachable!("the last turn returns")
     }
 
-    fn change_group(&mut self, group: &Group, strict: bool) -> Result<(Left, usize), String> {
-        let mut fixed = 0;
+    /// Applies safe fixes until there are no more. Returns whether there was one.
+    fn change_group(&mut self, group: &Group, strict: bool) -> Result<(Left, bool), String> {
         for round in 0.. {
             let source = with_typed_examples(self.source(group)?);
             let problems = front(&source, strict, false, |_| ()).err().unwrap_or_default();
             let edits = if round < MOST_ROUNDS { self.safe_edits(&source, &problems) } else { vec![] };
             if edits.is_empty() {
-                return Ok(((source, problems), fixed));
+                return Ok(((source, problems), round > 0));
             }
-            fixed += edits.len();
+            let is_seen = |edits: &&Vec<(Span, String)>| {
+                edits.iter().any(|(span, _)| !source.files()[source.file_of(span.lo)].is_installed)
+            };
+            self.fixed += edits.iter().filter(is_seen).count();
             self.edit(&source, edits.into_iter().flatten().collect());
         }
         unreachable!("the last round has no edits")
@@ -141,7 +165,10 @@ impl Project {
             // Missing types were handled by the search through the whole program.
             "E0204" => false,
             // An `assert` that isn't in the file would be confusing in a traceback.
-            "E0206" => !self.is_hidden,
+            "E0206" => {
+                let path = &source.files()[source.file_of(problem.main.span.lo)].path;
+                !self.is_hidden(Path::new(path))
+            }
             _ => true,
         });
         for help in others.filter_map(|problem| problem.help.as_ref()).filter(|help| help.is_safe) {

@@ -1,3 +1,4 @@
+# Later: IntEnum StrEnum client cookiejar cookies server
 # The status codes and the methods of HTTP, with the phrases and descriptions that Python has for them.
 
 from enum import IntEnum, StrEnum

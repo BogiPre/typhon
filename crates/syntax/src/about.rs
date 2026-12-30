@@ -275,7 +275,7 @@ pub(crate) fn without_margin(text: &str) -> String {
 }
 
 /// The texts of the exceptions that are built in.
-const DOCS: [(&str, &str); 67] = [
+const DOCS: &[(&str, &str)] = &[
     ("ArithmeticError", "Base class for arithmetic errors."),
     ("AssertionError", "Assertion failed."),
     ("AttributeError", "Attribute not found."),

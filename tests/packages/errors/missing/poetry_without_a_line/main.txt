@@ -1,0 +1,9 @@
+error[E0305]: there is no module `bs4`
+  --> main.py:3:8
+   |
+ 3 | import bs4
+   |        ^^^
+   |
+help: `poetry add beautifulsoup4` installs it, and `poetry run typhon run main.py` finds it
+
+1 error in main.py

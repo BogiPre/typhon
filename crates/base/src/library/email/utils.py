@@ -1,3 +1,4 @@
+# Later: COMMASPACE CRLF EMPTYSTRING TICK UEMPTYSTRING escapesre rfc2231_continuation specialsre supports_strict_parsing
 # Addresses, dates and parameters as they are written in headers.
 import datetime
 import os

@@ -1,3 +1,4 @@
+# Later: StringIO
 # Goes through the parts of messages.
 from builtins.mail import Message
 from collections.abc import Iterator

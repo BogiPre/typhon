@@ -1,0 +1,9 @@
+error[E0305]: there is no module `requests`
+  --> main.py:3:8
+   |
+ 3 | import requests
+   |        ^^^^^^^^
+   |
+help: `requirements.txt` lists it, and `uv venv` and `uv pip install -r requirements.txt` install it
+
+1 error in main.py

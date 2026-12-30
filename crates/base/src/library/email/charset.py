@@ -1,3 +1,4 @@
+# Later: EMPTYSTRING encode_7or8bit errors partial
 # How the text of a message in a certain character set is written, in headers and in the body.
 from builtins.functions import _Iterator
 from codecs import _name_of

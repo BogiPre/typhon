@@ -1,3 +1,4 @@
+# Later: handler xmlreader
 # Writes XML, and passes what one reader finds to another.
 import sys
 from builtins.sax_sources import AttributesImpl, AttributesNSImpl, InputSource, Locator, _Stream, _ready

@@ -1,4 +1,4 @@
-# Later: LocaleTextCalendar LocaleHTMLCalendar different_locale main January February
+# Later: LocaleTextCalendar LocaleHTMLCalendar different_locale main January February IntEnum
 # Calendars as numbers, as text and as HTML.
 from builtins.moments import _DAYS, _MONTHS, _SHORT_DAYS, _SHORT_MONTHS
 from time import struct_time

@@ -15,6 +15,7 @@ mod check;
 mod codes;
 mod folders;
 mod modules;
+mod packages;
 mod run;
 mod typing;
 mod update;
@@ -102,13 +103,16 @@ fn with_program(path: &str, strict: bool, json: bool, then: impl Fn(&Source, &Pr
 }
 
 /// Passes a program to `then` if there are no problems. Without strict mode, types that the
-/// compiler finds may be missing.
+/// compiler finds may be missing, and those of installed packages can always be.
 fn compile<T>(source: Source, strict: bool, then: impl Fn(&Source, &Program) -> T) -> Result<T, Left> {
     let problems = match front(&source, strict, true, |program| then(&source, program)) {
         Ok(done) => return Ok(done),
         Err(problems) => problems,
     };
-    let (source, problems) = if strict { (source, problems) } else { typing::completed(source, problems) };
+    let (source, problems) = match strict {
+        true => typing::with_typed_packages(source, problems, strict),
+        false => typing::completed(source, problems),
+    };
     if !problems.is_empty() {
         return Err((source, problems));
     }
@@ -129,7 +133,7 @@ fn front<T>(
         if problems.is_empty() && strict {
             problems = typhon_insight::strict(source, &program);
         }
-        if problems.is_empty() { Ok(then(&program)) } else { Err(problems) }
+        if problems.is_empty() { Ok(then(&program)) } else { Err(packages::explain(source, problems)) }
     })?
 }
 
@@ -138,7 +142,7 @@ fn again<T>(source: &Source, then: impl FnOnce(&Tree, &Checked) -> T) -> Result<
     loop {
         match checked(source) {
             Ok((tree, checked)) => return Ok(then(&tree, &checked)),
-            Err(problems) if !rules_out(source, &problems) => return Err(with_folders(source, problems)),
+            Err(problems) if !rules_out(source, &problems) => return Err(packages::explain(source, problems)),
             // Without these examples, there may be no problem left.
             Err(_) => {}
         }
@@ -167,40 +171,25 @@ fn rules_out(source: &Source, problems: &[Diagnostic]) -> bool {
     examples.fold(false, |found, (example, _)| source.rule_out(example) || found)
 }
 
-/// Adds a hint to imports that fail because the module is in a folder above the program. Python
-/// only finds it if `PYTHONPATH` has that folder.
-#[cold]
-fn with_folders(source: &Source, problems: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    let hint = |problem: Diagnostic| {
-        if problem.code != "E0305" {
-            return problem;
-        }
-        match modules::above(source.path(), source.snippet(problem.main.span)) {
-            Some(folder) => {
-                let folder = folder.display();
-                problem.help(format!("it is in `{folder}`, where Python and Typhon look if `PYTHONPATH` has that"))
-            }
-            None => problem,
-        }
-    };
-    problems.into_iter().map(hint).collect()
-}
-
 fn report(source: &Source, problems: &[Diagnostic]) -> ExitCode {
     list(source, problems);
-    say_if_untyped(problems, source.path());
+    say_if_untyped([(source, problems)], source.path());
     ExitCode::from(BAD_INPUT)
 }
 
 /// Suggests `typhon check --fix` for code without types, instead of fixing one error after the
 /// other.
-fn say_if_untyped<'p>(problems: impl IntoIterator<Item = &'p Diagnostic>, path: &str) {
+fn say_if_untyped<'p>(left: impl IntoIterator<Item = (&'p Source, &'p [Diagnostic])>, path: &str) {
     const MANY: usize = 3;
-    let is_untyped = |problem: &&Diagnostic| {
+    let is_untyped = |source: &Source, problem: &Diagnostic| {
         let ends = ["needs a type", "needs a return type", "need types"];
-        problem.code == "E0204" && ends.iter().any(|end| problem.title.ends_with(end))
+        let is_own = !source.files()[source.file_of(problem.main.span.lo)].is_installed;
+        is_own && problem.code == "E0204" && ends.iter().any(|end| problem.title.ends_with(end))
     };
-    if problems.into_iter().filter(is_untyped).count() >= MANY {
+    let count = |(source, problems): (&Source, &[Diagnostic])| {
+        problems.iter().filter(|problem| is_untyped(source, problem)).count()
+    };
+    if left.into_iter().map(count).sum::<usize>() >= MANY {
         eprintln!("`typhon check --fix {path}` writes the missing types");
     }
 }

@@ -39,6 +39,10 @@ impl Unions {
 
     /// The one for these classes, which are in the order of their numbers.
     pub fn find(&mut self, classes: &[u16]) -> Option<u16> {
+        // While types are missing, there can be nothing to stand for.
+        if classes.is_empty() {
+            return None;
+        }
         let known = self.all.iter().find(|union| union.1 == classes).map(|union| union.0);
         if known.is_none() && !self.wanted.iter().any(|wanted| wanted == classes) {
             self.wanted.push(classes.to_vec());

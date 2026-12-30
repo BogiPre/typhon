@@ -1204,30 +1204,15 @@ impl<'a> Lexer<'a> {
     /// A comment in the first two lines can name an encoding, like `# coding: latin-1`.
     /// Python would read the text differently then, so only UTF-8 is accepted.
     fn check_encoding(&self) -> Result<()> {
-        let mut start = 0;
-        for line in self.text[..self.end].split_inclusive('\n').take(2) {
-            let code = line.trim_start_matches([' ', '\t', '\x0c', '\u{feff}']);
-            if let Some(comment) = code.strip_prefix('#')
-                && let Some(at) = comment.find("coding")
-                && let Some(rest) = comment[at + 6..].strip_prefix([':', '='])
-            {
-                let name = rest.trim_start_matches([' ', '\t']);
-                let name = name.split(|c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c)).next().unwrap_or("");
-                let known = name.to_ascii_lowercase().replace('_', "-");
-                if self.text.starts_with('\u{feff}') && !known.starts_with("utf-8") {
-                    let span = Span::new(start, start + line.trim_end().len() as u32);
-                    let title = "after a byte order mark, the encoding must be written `utf-8`";
-                    return Err(Box::new(Diagnostic::new("E0101", title, span, "")));
-                }
-                if !name.is_empty() && !matches!(known.as_str(), "utf-8" | "utf8" | "ascii" | "us-ascii") {
-                    let span = Span::new(start, start + line.trim_end().len() as u32);
-                    return Err(Box::new(Diagnostic::unsupported(&format!("the encoding `{name}` is"), span)));
-                }
-            }
-            if !code.trim().is_empty() && !code.starts_with('#') {
-                break;
-            }
-            start += line.len() as u32;
+        let Some((name, line)) = typhon_base::encoding(&self.text.as_bytes()[..self.end]) else { return Ok(()) };
+        let span = Span::new(line.start as u32, line.end as u32);
+        let known = name.to_ascii_lowercase().replace('_', "-");
+        if self.text.starts_with('\u{feff}') && !known.starts_with("utf-8") {
+            let title = "after a byte order mark, the encoding must be written `utf-8`";
+            return Err(Box::new(Diagnostic::new("E0101", title, span, "")));
+        }
+        if !matches!(known.as_str(), "utf-8" | "utf8" | "ascii" | "us-ascii") {
+            return Err(Box::new(Diagnostic::unsupported(&format!("the encoding `{name}` is"), span)));
         }
         Ok(())
     }

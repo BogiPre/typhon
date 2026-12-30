@@ -47,7 +47,7 @@ builtins! {
 }
 
 /// Real Python names that this version can't compile yet.
-pub const LATER: [&str; 17] = [
+pub const LATER: &[&str] = &[
     "__name__",
     "getattr",
     "hasattr",
@@ -71,7 +71,7 @@ impl Sym {
     /// The names of the methods in the library with which code waits, of the one that makes a group
     /// of exceptions, and of the one that fills a copy. The space at the end tells them apart from everything that a program can
     /// write.
-    pub const OF_LIBRARY: [Sym; 25] = [
+    pub const OF_LIBRARY: &[Sym] = &[
         Sym::START_GROUP,
         Sym::GO_ON,
         Sym::BEGIN,

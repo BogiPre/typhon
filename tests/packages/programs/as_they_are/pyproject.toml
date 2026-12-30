@@ -1,0 +1,6 @@
+[project]
+name = "as-they-are"
+version = "1"
+
+[tool.uv.workspace]
+members = ["libs/*"]

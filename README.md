@@ -40,8 +40,8 @@ $ typhon run points.py
   `tar` and the like.
 - **Small.** One file to install and no runtime. A finished "hello" takes 34 KB.
 
-> Typhon is young. The language is there, but much of the standard library isn't yet, and it doesn't use packages from
-> PyPI.
+> Typhon is young. The language is there, but much of the standard library isn't yet. Packages that uv or pip installed
+> work if they are written in Python and need nothing that is still missing.
 
 ## Install
 

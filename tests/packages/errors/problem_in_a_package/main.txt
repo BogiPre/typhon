@@ -1,0 +1,15 @@
+error[E0901]: the module `turtle` is not supported yet
+  --> .venv/lib/python3.15/site-packages/odd/code.py:1:8
+   |
+ 1 | import turtle
+   |        ^^^^^^
+   |
+  ::: main.py:3:1
+   |
+ 3 | from odd import run, shape
+   | -------------------------- the program imports it here
+   |
+   = note: this is in the package `odd` 2.0 in `.venv`
+help: Typhon only reads the parts of a package that a program reaches, so the rest of it may work, and so may another version
+
+1 error in .venv/lib/python3.15/site-packages/odd/code.py

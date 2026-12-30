@@ -1,3 +1,4 @@
+# Later: errors
 # Messages without parts.
 from builtins.mail import Message
 from email.errors import MultipartConversionError

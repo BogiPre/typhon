@@ -32,6 +32,11 @@ impl<'a> Parser<'a> {
     /// Gives an imported name its meaning, until the end of the block.
     pub(super) fn imports_as(&mut self, name: Name, to: Bound) -> Result<()> {
         let sym = name.sym;
+        self.has_known |= match to {
+            Bound::Module(file) => !Source::is_library(file) && self.files[file].has_helpers(),
+            Bound::Known(_) => true,
+            Bound::Same(_) | Bound::Helper(_) => false,
+        };
         if self.depth == 0 || self.only_types {
             self.check_replaced(name, to)?;
             match to {
@@ -187,7 +192,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The tokens of a part of this file.
-    fn tokens(&mut self, part: Span) -> Vec<Token> {
+    pub(super) fn tokens(&mut self, part: Span) -> Vec<Token> {
         let file = self.source.file_of(part.lo);
         let mut lexer = match self.source.examples() == Some(file) {
             true => Lexer::starting_at(self.source, file, self.source.range(file).start as u32, self.source.without()),
@@ -197,75 +202,4 @@ impl<'a> Parser<'a> {
         let all = std::iter::from_fn(next).skip_while(|token| token.lo < part.lo);
         all.take_while(|token| !matches!(token.kind, Kind::End | Kind::Error) && token.lo < part.hi).collect()
     }
-
-    /// Reads a `try` that only imports something, with an `except ImportError` for the case that
-    /// it isn't there. What the compiler has is always there, so that part never runs.
-    pub(super) fn optional_import(&mut self) -> Result<bool> {
-        let rest = self.source.padded()[self.ahead.hi as usize..].trim_start();
-        if self.ahead.kind != Kind::Colon || !(rest.starts_with("import ") || rest.starts_with("from ")) {
-            return Ok(false);
-        }
-        let mut tokens = self.tokens(Span::new(self.tok.lo, u32::MAX));
-        // The end of a block before this one is at the same place.
-        tokens.drain(..tokens.iter().position(|token| token.kind == Kind::Try).unwrap_or(0));
-        let kind = |at: usize| tokens.get(at).map(|token: &Token| token.kind);
-        let handlers = after_block(&tokens, 2);
-        let is_import = |at: usize| match kind(at) {
-            Some(Kind::Newline) => matches!(
-                kind(at + 1),
-                Some(Kind::Import | Kind::From | Kind::Indent | Kind::Dedent | Kind::Newline | Kind::Except)
-            ),
-            Some(Kind::Indent) => matches!(kind(at + 1), Some(Kind::Import | Kind::From)),
-            other => other != Some(Kind::Semicolon),
-        };
-        let mut at = handlers;
-        while kind(at) == Some(Kind::Except) {
-            at += 1;
-            while kind(at) != Some(Kind::Colon) {
-                let is_error =
-                    |token: &Token| matches!(self.tree.symbols.name(token.sym), "ImportError" | "ModuleNotFoundError");
-                match kind(at) {
-                    Some(Kind::Name) if is_error(&tokens[at]) => {}
-                    Some(Kind::OpenParen | Kind::CloseParen | Kind::Comma) => {}
-                    _ => return Ok(false),
-                }
-                at += 1;
-            }
-            at = after_block(&tokens, at + 1);
-        }
-        if at == handlers || matches!(kind(at), Some(Kind::Else | Kind::Finally)) || !(2..handlers).all(is_import) {
-            return Ok(false);
-        }
-        self.advance();
-        self.advance();
-        while !self.is(Kind::Except) {
-            match self.tok.kind {
-                Kind::Indent | Kind::Dedent | Kind::Newline => _ = self.advance(),
-                _ => self.simple_line()?,
-            }
-        }
-        // Nothing in there gets a meaning, so that each token stays one.
-        let (last, has_known) = (self.last, std::mem::replace(&mut self.has_known, false));
-        (handlers..at).for_each(|_| _ = self.advance());
-        (self.last, self.has_known) = (last, has_known);
-        Ok(true)
-    }
-}
-
-/// The first token after a block whose `:` comes right before `at`.
-fn after_block(tokens: &[Token], at: usize) -> usize {
-    let is_long = tokens.get(at).is_some_and(|token| token.kind == Kind::Newline);
-    let mut level = 0;
-    for (place, token) in tokens.iter().enumerate().skip(at) {
-        match token.kind {
-            Kind::Indent => level += 1,
-            Kind::Dedent => level -= 1,
-            _ => {}
-        }
-        let is_last = if is_long { token.kind == Kind::Dedent } else { token.kind == Kind::Newline };
-        if is_last && level == 0 {
-            return place + 1;
-        }
-    }
-    tokens.len()
 }

@@ -1,0 +1,7 @@
+acme/cloud/__init__.py,sha256=Pk8PjtOebe_a0jQmGkEYYMSxcUNmhHOZB_IfGkkn5Z0,15
+acme/cloud/disks.py,sha256=GjNQgPpcrePwwMdaJ5kAvc9_rdRZaV4_ylhvpfl_Yjk,69
+acme_cloud-1.0.dist-info/INSTALLER,sha256=5hhM4Q4mYTT9z6QB6PGpUAW81PGNFrYrdXMj4oM_6ak,2
+acme_cloud-1.0.dist-info/METADATA,sha256=T2CnIT-Ujejjx1tmlInaMuMkmphYSNfj8oOP-zJmrfo,52
+acme_cloud-1.0.dist-info/RECORD,,
+acme_cloud-1.0.dist-info/REQUESTED,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+acme_cloud-1.0.dist-info/WHEEL,sha256=RTrEtF74fg6TaiB0One2Tb6kvS4bVo-VvSljklQr7yg,87

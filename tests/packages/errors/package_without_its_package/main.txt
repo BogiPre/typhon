@@ -1,0 +1,16 @@
+error[E0305]: there is no module `yaml`
+  --> .venv/lib/python3.15/site-packages/needy.py:1:8
+   |
+ 1 | import yaml
+   |        ^^^^
+   |
+  ::: main.py:3:1
+   |
+ 3 | from needy import load
+   | ---------------------- the program imports it here
+   |
+   = note: the only package in `.venv` for Python 3.15 doesn't have it
+   = note: this is in the package `needy` 1.0 in `.venv`
+help: `.venv/bin/python -m pip install PyYAML` installs it
+
+1 error in .venv/lib/python3.15/site-packages/needy.py

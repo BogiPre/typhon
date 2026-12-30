@@ -1,0 +1,7 @@
+error[E0303]: the module `json` has no `nothing`
+  --> tests/errors/imports/import_that_fails.py:4:22
+   |
+ 4 |     from json import nothing
+   |                      ^^^^^^^
+
+1 error in tests/errors/imports/import_that_fails.py

@@ -1,3 +1,4 @@
+# Later: FunctionType GenericAlias MappingProxyType MethodType RLock UnionType get_cache_token itemgetter namedtuple recursive_repr
 from typing import Callable, Iterable, final
 from collections import OrderedDict
 

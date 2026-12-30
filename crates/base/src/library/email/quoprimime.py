@@ -1,3 +1,4 @@
+# Later: CRLF EMPTYSTRING NL ascii_letters digits hexdigits
 # Quoted-printable for the headers and the bodies of messages. A text stands for bytes here, with
 # one character for each.
 _IN_HEADERS = "!*+-/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"

@@ -1,3 +1,4 @@
+# Later: BPF LOG4 NV_MAGICCONST RECIP_BPF SG_MAGICCONST TWOPI main
 # The numbers that Python gives for the same seed: the Mersenne Twister of Matsumoto and
 # Nishimura, with 53 bits for each float.
 from math import acos, exp, floor, inf, lgamma, log, log2, pi, sqrt

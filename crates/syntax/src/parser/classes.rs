@@ -1270,6 +1270,22 @@ impl<'a> Parser<'a> {
         Some(plain)
     }
 
+    /// What comes after the `:` of a branch that is known to be the one that counts.
+    fn members_of_branch(&mut self, fields: &mut Vec<Param>, given: &mut Option<Given>) -> Result<()> {
+        self.expect(Kind::Colon)?;
+        if !self.eat(Kind::Newline) {
+            return self.member(fields, given);
+        }
+        self.expect(Kind::Indent)?;
+        while !matches!(self.tok.kind, Kind::Dedent | Kind::End) {
+            self.member(fields, given)?;
+        }
+        let last = self.last;
+        self.eat(Kind::Dedent);
+        self.last = last;
+        Ok(())
+    }
+
     /// A line in the body of a class. `given` is how a call gives the next attributes, if it is
     /// a data class.
     fn member(&mut self, fields: &mut Vec<Param>, given: &mut Option<Given>) -> Result<()> {
@@ -1280,6 +1296,9 @@ impl<'a> Parser<'a> {
             return self.pass_nested(nested);
         }
         if self.pass_init()? {
+            return Ok(());
+        }
+        if self.is(Kind::If) && self.settled_if(&mut |parser| parser.members_of_branch(fields, given))? {
             return Ok(());
         }
         match self.tok.kind {

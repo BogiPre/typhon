@@ -1,0 +1,2 @@
+# all of them
+requests==2.32

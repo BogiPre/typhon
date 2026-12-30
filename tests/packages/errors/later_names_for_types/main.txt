@@ -1,0 +1,7 @@
+error[E0901]: `typing_extensions.Doc` is not supported yet
+  --> main.py:4:35
+   |
+ 4 |     from typing_extensions import Doc
+   |                                   ^^^
+
+1 error in main.py

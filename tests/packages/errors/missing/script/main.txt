@@ -1,0 +1,9 @@
+error[E0305]: there is no module `requests`
+  --> main.py:9:8
+   |
+ 9 | import requests
+   |        ^^^^^^^^
+   |
+help: the program lists it at its start, and `uv run --with-requirements main.py typhon run main.py` installs it, as `uv run main.py` does for Python
+
+1 error in main.py

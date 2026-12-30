@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use typhon_base::{Source, Span};
 use typhon_check::{Answer, Call, Mixing};
-use typhon_syntax::Kind;
+use typhon_syntax::{Kind, Token};
 
 /// The most rounds of the checker for one draft.
 const MOST_LOOKS: usize = 16;
@@ -162,7 +162,8 @@ impl Draft {
         let mut marked = None;
         let mut open: Vec<(usize, usize, bool)> = vec![];
         let (mut depth, mut is_new) = (0, true);
-        for word in typhon_syntax::words(source, number)? {
+        let words = typhon_syntax::words(source, number)?;
+        for word in &words {
             let at = self.words.len();
             match word.kind {
                 Kind::Indent => {
@@ -218,7 +219,7 @@ impl Draft {
         let rest = range.end as u32;
         self.push(file, Kind::End, Span::new(end.min(rest), rest), "", Span::new(rest, rest));
         self.ends.push(self.words.len());
-        self.find_imports(file);
+        self.find_imports(file, &words);
         Some(())
     }
 
@@ -228,23 +229,15 @@ impl Draft {
         self.original.push(span);
     }
 
-    fn find_imports(&mut self, file: usize) {
-        let mut is_from = false;
-        let mut is_names = false;
-        for at in 0..self.words.len() {
-            let word = &self.words[at];
-            if word.file != file {
-                continue;
-            }
-            match word.kind {
-                Kind::From if at == 0 || matches!(self.words[at - 1].kind, Kind::Newline | Kind::End) => is_from = true,
-                Kind::Import => is_names = is_from,
-                Kind::Newline => (is_from, is_names) = (false, false),
-                Kind::Name if is_names && self.words[at - 1].kind != Kind::As => {
-                    let last = if self.words[at + 1].kind == Kind::As { at + 2 } else { at };
-                    self.imports.insert((file, word.text.clone()), last);
-                }
-                _ => {}
+    /// Notes what a file imports by name, and the word after which another one can be added.
+    fn find_imports(&mut self, file: usize, words: &[Token]) {
+        let place = |word: usize| {
+            let same = self.original.iter().rposition(|other| other.lo == words[word].lo);
+            same.expect("all words of the file were added")
+        };
+        for import in typhon_syntax::imports(words).iter().filter(|import| import.is_from) {
+            for name in &import.names {
+                self.imports.insert((file, self.words[place(name.original)].text.clone()), place(name.name));
             }
         }
     }

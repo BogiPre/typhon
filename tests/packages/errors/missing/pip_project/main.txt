@@ -1,0 +1,10 @@
+error[E0305]: there is no module `requests`
+  --> main.py:3:8
+   |
+ 3 | import requests
+   |        ^^^^^^^^
+   |
+   = note: the only package in `.venv` for Python 3.15 doesn't have it
+help: `pyproject.toml` lists it, and `.venv/bin/python -m pip install -e .` installs it
+
+1 error in main.py

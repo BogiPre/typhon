@@ -1,4 +1,4 @@
-# Later: COMPARISON_FLAGS DebugRunner DocFileSuite DocTest DocTestFailure DocTestFinder DocTestParser DocTestRunner DocTestSuite Example OutputChecker REPORTING_FLAGS REPORT_CDIFF REPORT_NDIFF REPORT_UDIFF UnexpectedException debug debug_src register_optionflag run_docstring_examples script_from_examples set_unittest_reportflags testfile testsource
+# Later: COMPARISON_FLAGS DebugRunner DocFileSuite DocTest DocTestFailure DocTestFinder DocTestParser DocTestRunner DocTestSuite Example OutputChecker REPORTING_FLAGS REPORT_CDIFF REPORT_NDIFF REPORT_UDIFF UnexpectedException debug debug_src register_optionflag run_docstring_examples script_from_examples set_unittest_reportflags testfile testsource ANSIColors BLANKLINE_MARKER BytesIO
 # The examples themselves are a part of the program: `_doctest_examples` is made by the compiler.
 import os
 import sys

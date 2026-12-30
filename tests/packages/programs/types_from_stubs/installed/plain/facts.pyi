@@ -1,0 +1,9 @@
+from collections.abc import Awaitable, Iterable
+
+from .settings import Config
+
+LAST: str
+
+def soon(value: int) -> Awaitable[int]: ...
+def joined(words: Iterable[str], end: str = ...) -> str: ...
+def show(config: Config) -> str: ...

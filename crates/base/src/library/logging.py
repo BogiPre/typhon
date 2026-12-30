@@ -1,4 +1,4 @@
-# Later: Formatter.converter LogRecord.exc_info LogRecord.stack_info Logger.findCaller Logger.makeRecord Logger.manager Manager PlaceHolder StrFormatStyle StringTemplateStyle PercentStyle logThreads logProcesses logMultiprocessing logAsyncioTasks
+# Later: Formatter.converter LogRecord.exc_info LogRecord.stack_info Logger.findCaller Logger.makeRecord Logger.manager Manager PlaceHolder StrFormatStyle StringTemplateStyle PercentStyle logThreads logProcesses logMultiprocessing logAsyncioTasks GenericAlias
 import os
 import sys
 import time

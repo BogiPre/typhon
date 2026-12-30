@@ -1,0 +1,5 @@
+[project]
+name = "from-wheels"
+version = "1.0"
+requires-python = ">=3.15"
+dependencies = ["one-file>=0.3", "shapes[extra]~=2.1"]

@@ -1,3 +1,4 @@
+# Later: encoders rule
 # Messages with a picture.
 from builtins.mail import Message, Policy, _Value
 from collections.abc import Callable

@@ -1,0 +1,13 @@
+error[E0901]: `importlib._bootstrap` is not supported yet
+  --> tests/errors/imports/names_that_only_python_has/main.py:4:27
+   |
+ 4 |     from importlib import _bootstrap
+   |                           ^^^^^^^^^^
+
+error[E0901]: the module `idlelib` is not supported yet
+  --> tests/errors/imports/names_that_only_python_has/main.py:9:12
+   |
+ 9 |     import idlelib
+   |            ^^^^^^^
+
+2 errors in tests/errors/imports/names_that_only_python_has/main.py

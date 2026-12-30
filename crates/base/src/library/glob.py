@@ -1,4 +1,4 @@
-# Later: translate
+# Later: translate magic_check magic_check_bytes
 # All files whose paths fit a pattern.
 from fnmatch import _fits, _pieces
 from os import OsNames

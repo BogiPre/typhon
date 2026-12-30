@@ -6,11 +6,25 @@
 //! that, nothing else in the compiler has to know that there was more than one file.
 
 use super::inner::Bound;
+use super::optional::{Absent, Missing};
+use super::settled::Settled;
 use super::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// The modules that only mean something to the parser.
 const KNOWN: [&str; 6] = ["abc", "builtins", "enum", "operator", "types", "typing"];
+
+/// What `__future__` has besides `annotations`. Python does all of that without an import.
+const ALWAYS: [&str; 8] = [
+    "absolute_import",
+    "division",
+    "generator_stop",
+    "generators",
+    "nested_scopes",
+    "print_function",
+    "unicode_literals",
+    "with_statement",
+];
 
 /// What `typing`, `types`, `operator` and `collections.abc` only have from other files.
 const ELSEWHERE: [&str; 25] = [
@@ -92,7 +106,7 @@ pub(super) struct Names {
     /// Modules like `typing` that only mean something to the parser, by the names they have here.
     pub known_modules: Vec<(Sym, &'static str)>,
     /// What `typing.Callable` and the like became.
-    known_parts: Vec<((&'static str, Sym), Sym)>,
+    known_parts: Vec<((Whole, Sym), Sym)>,
     /// Imported names that only mean something to the parser.
     pub helpers: Vec<(Sym, Helper)>,
     /// Where it sets names that could be ones for types. Nobody looks before a type mentions
@@ -100,6 +114,8 @@ pub(super) struct Names {
     pub later: Option<HashMap<Sym, u32>>,
     /// Where `map` and `filter` are something else than Python's own.
     pub other_maps: Vec<(Sym, Vec<Span>)>,
+    /// What is settled before the program runs, if anybody has looked.
+    pub settled: Option<Settled>,
 }
 
 impl Names {
@@ -112,6 +128,32 @@ impl Names {
     pub fn finish(&mut self) {
         self.progress = Progress::Done;
     }
+
+    /// Whether it defines what a name stands for.
+    pub fn has(&self, own: Sym) -> bool {
+        self.given.contains_key(&own)
+    }
+
+    /// Whether it imports something that only means something to the parser.
+    pub fn has_helpers(&self) -> bool {
+        !self.helpers.is_empty()
+    }
+
+    /// The names of what it imports, if that is a module or only means something to the parser.
+    pub fn imported(&self) -> Vec<Sym> {
+        let known = self.known_modules.iter().map(|known| known.0).chain(self.helpers.iter().map(|helper| helper.0));
+        let mut all: Vec<Sym> = self.modules.keys().copied().chain(known).collect();
+        all.sort_unstable_by_key(|name| name.0);
+        all.dedup();
+        all
+    }
+}
+
+/// The part before the `.` in `typing.Callable`: such a module, or a file that has imported it.
+#[derive(Clone, Copy, PartialEq)]
+enum Whole {
+    Known(&'static str),
+    File(usize),
 }
 
 /// What a file defines.
@@ -308,12 +350,18 @@ impl<'a> Parser<'a> {
             Some(_) => Some("collections.abc"),
             None => self.known_module(self.ahead).or_else(partly),
         };
-        let Some(module) = module else { return };
+        let file = self.files[self.file].modules.get(&self.ahead.sym).copied();
+        let file = file.filter(|&file| {
+            module.is_none() && !Source::is_library(file) && !self.files[self.file].hidden.contains(&self.ahead.sym)
+        });
+        if module.is_none() && file.is_none() {
+            return;
+        }
         rest = inner.unwrap_or(rest);
         let Some(rest) = rest.strip_prefix('.') else { return };
         let is_part = |c: char| c == '_' || c.is_alphanumeric();
         let name = &rest[..rest.find(|c| !is_part(c)).unwrap_or(0)];
-        if module == "builtins" {
+        if module == Some("builtins") {
             let sym = self.tree.symbols.known(name);
             if !self.files[self.file].hidden.contains(&sym)
                 && let Some(sym) = self.built_in(sym)
@@ -324,7 +372,19 @@ impl<'a> Parser<'a> {
             }
             return;
         }
-        let Some(meaning) = helper(module, name) else { return };
+        let meaning = match (module, file) {
+            (Some(module), _) => helper(module, name).map(|helper| (Whole::Known(module), helper)),
+            // Another file has imported it from there.
+            (None, Some(file)) => {
+                let name = self.tree.symbols.known(name);
+                match self.passed_on(file, name).filter(|_| self.given_by(file, name).is_none()) {
+                    Some(Bound::Helper(helper)) => Some((Whole::File(file), helper)),
+                    _ => None,
+                }
+            }
+            (None, None) => None,
+        };
+        let Some((module, meaning)) = meaning else { return };
         for _ in 0..if inner.is_some() { 3 } else { 1 } {
             self.lexer.next(&mut self.tree.symbols);
         }
@@ -421,7 +481,10 @@ impl<'a> Parser<'a> {
             if let Some((sym, _)) = self.given_by(file, part.sym) {
                 return Ok(Token { sym, hi: self.last, ..name });
             }
-            let inner = self.source.module(&format!("{}.{text}", self.source.files()[file].module));
+            let inner = match self.passed_on(file, part.sym) {
+                Some(Bound::Module(inner)) => Some(inner),
+                _ => self.source.module(&format!("{}.{text}", self.source.files()[file].module)),
+            };
             let Some(inner) = inner.filter(|&inner| self.files[inner].progress != Progress::NotYet) else {
                 if (self.in_function || self.in_type) && self.files[file].progress != Progress::Done {
                     // By the time that this is used, the file will have it.
@@ -514,7 +577,10 @@ impl<'a> Parser<'a> {
         }
         const OF_ALL: [&str; 7] =
             ["__builtins__", "__class__", "__dict__", "__loader__", "__package__", "__path__", "__spec__"];
-        if self.source.is_later(file, text) || OF_ALL.contains(&text) || Detail::in_text(text).is_some() {
+        // What Python's modules import themselves can be found in them too, and names with a `_`.
+        let is_inner = Source::is_library(file) && (text.starts_with('_') || typhon_base::is_standard(text));
+        let is_later = is_inner || self.source.is_later(file, text) || self.source.is_replaced(file);
+        if is_later || OF_ALL.contains(&text) || Detail::in_text(text).is_some() {
             return self.later(&format!("`{module}.{text}` is"), module, name);
         }
         let mut problem = Diagnostic::new("E0303", format!("the module `{module}` has no `{text}`"), span, "");
@@ -529,6 +595,20 @@ impl<'a> Parser<'a> {
             Some(near) => problem.fix(format!("did you mean `{near}`?"), vec![(span, near.to_string())]),
             None => problem,
         })
+    }
+
+    /// What Python says when an import wants a name that a file doesn't have.
+    fn without_name(&self, file: usize, name: Name) -> Option<Missing> {
+        let (text, module) = (self.tree.name(name), &self.source.files()[file].module);
+        let path = self.source.files()[file].path.ends_with(".py").then(|| self.source.full_path(file));
+        let place = path.as_deref().unwrap_or("unknown location");
+        // It says more if the name of the module is one of its own, or if the file isn't done yet.
+        let is_plain = file != Source::MAIN
+            && !Source::is_library(file)
+            && !typhon_base::is_standard(module)
+            && self.files[file].progress == Progress::Done;
+        let text = format!("cannot import name '{text}' from '{module}' ({place})");
+        is_plain.then(|| Missing { text, module: module.clone(), path: Some(path) })
     }
 
     pub(super) fn import(&mut self) -> Result<()> {
@@ -578,7 +658,8 @@ impl<'a> Parser<'a> {
                 return Err(Box::new(problem.help("Python only allows it outside of all functions and classes")));
             }
             return match after {
-                Some(file) => self.import_all(file, star.lo),
+                Some(file) => self.import_all(file, Span::new(star.lo, star.hi)),
+                None if path == "typing" => self.import_typing(star.lo),
                 None => unsupported(&format!("importing everything from `{path}` is"), Span::new(star.lo, star.hi)),
             };
         }
@@ -599,6 +680,21 @@ impl<'a> Parser<'a> {
         }
         if bracket {
             self.expect(Kind::CloseParen)?;
+        }
+        Ok(())
+    }
+
+    /// `from typing import *`. The names that this file never mentions make no difference.
+    fn import_typing(&mut self, at: u32) -> Result<()> {
+        let words = crate::words(self.source, self.file).unwrap_or_default();
+        let names = words.iter().filter(|word| word.kind == Kind::Name).map(|word| self.source.snippet(word.span()));
+        for text in BTreeSet::from_iter(names) {
+            // The library has the first two for itself.
+            if !matches!(text, "StrPath" | "_Wait") && helper("typing", text).is_some() {
+                let id = self.open();
+                let name = Name { sym: self.tree.symbols.known(text), at };
+                self.import_known(id, "typing", name, name)?;
+            }
         }
         Ok(())
     }
@@ -669,6 +765,7 @@ impl<'a> Parser<'a> {
         let imported = self.tree.name(name);
         match helper(path, imported) {
             // The module has this under the same name.
+            None if path == "__future__" && ALWAYS.contains(&imported) => {}
             None if path == "builtins" && self.in_library => self.offer(name.sym, Given::Fixed),
             None if path == "builtins" => {
                 self.read_built_in()?;
@@ -701,12 +798,17 @@ impl<'a> Parser<'a> {
     }
 
     /// Something from a file that was read. `id` is an open statement.
-    fn import_from(&mut self, id: StmtId, file: usize, name: Name, known_as: Name, lo: u32) -> Result<()> {
+    pub(super) fn import_from(&mut self, id: StmtId, file: usize, name: Name, known_as: Name, lo: u32) -> Result<()> {
+        if self.source.is_unasked(file, self.tree.name(name)) {
+            self.close(id, StmtKind::Pass);
+            return Ok(());
+        }
         if self.only_types {
             // It says nothing about when that file runs.
-            let sym = self.meaning_in(file, name.sym);
+            let to = self.passed_on(file, name.sym);
+            let to = to.unwrap_or_else(|| Bound::Same(self.meaning_in(file, name.sym)));
             self.close(id, StmtKind::Pass);
-            return self.imports_as(known_as, Bound::Same(sym));
+            return self.imports_as(known_as, to);
         }
         let raw = self.raw_file(file, name.sym)?.map(|sym| (sym, Given::Fixed));
         match raw.or_else(|| self.given_by(file, name.sym)) {
@@ -731,6 +833,10 @@ impl<'a> Parser<'a> {
                 self.give(target)?;
                 self.close(id, StmtKind::Assign { target, value });
             }
+            None if let Some(to) = self.passed_on(file, name.sym) => {
+                self.close(id, StmtKind::Pass);
+                self.imports_as(known_as, to)?;
+            }
             None => {
                 let path = format!("{}.{}", self.source.files()[file].module, self.tree.name(name));
                 if self.source.module(&path).is_none() {
@@ -741,26 +847,17 @@ impl<'a> Parser<'a> {
                         self.close(id, StmtKind::Pass);
                         return self.imports_as(known_as, Bound::Same(sym));
                     }
-                    return Err(self.not_in(file, name));
+                    let problem = self.not_in(file, name);
+                    let is_sure = problem.code == "E0303" && knows_all_names(&self.source.files()[file].module);
+                    self.absent = is_sure.then(|| Absent::Name(self.without_name(file, name)));
+                    self.close(id, StmtKind::Pass);
+                    return Err(problem);
                 }
                 self.close(id, StmtKind::Pass);
                 let inner = self.module(&path, self.tree.name_span(name), lo)?;
                 self.imports_partly(&path)?;
                 self.imports_as(known_as, Bound::Module(inner))?;
             }
-        }
-        Ok(())
-    }
-
-    /// `from module import *`: everything that doesn't start with `_`.
-    fn import_all(&mut self, file: usize, at: u32) -> Result<()> {
-        let names = &self.files[file];
-        let mut all: Vec<(Sym, Sym)> = names.known.iter().map(|(&name, &own)| (own, name)).collect();
-        all.retain(|(own, name)| names.given.contains_key(own) && !self.tree.symbols.name(*name).starts_with('_'));
-        all.sort_by_key(|(own, _)| own.0);
-        for (_, sym) in all {
-            let (id, name) = (self.open(), Name { sym, at });
-            self.import_from(id, file, name, name, at)?;
         }
         Ok(())
     }
@@ -781,7 +878,9 @@ impl<'a> Parser<'a> {
             if self.in_library && end < path.len() {
                 continue;
             }
-            let Some(found) = self.source.module(&path[..end]) else { return Err(missing(&path[..end], path, span)) };
+            let Some(found) = self.source.module(&path[..end]) else {
+                return Err(self.missing(&path[..end], path, span));
+            };
             file = found;
             if file == Source::PRELUDE && !self.in_library {
                 return unsupported("importing what is built in is", span);
@@ -799,6 +898,29 @@ impl<'a> Parser<'a> {
             }
         }
         Ok(file)
+    }
+
+    #[cold]
+    fn missing(&mut self, part: &str, path: &str, span: Span) -> Box<Diagnostic> {
+        let first = part.split('.').next().unwrap_or(part);
+        if typhon_base::is_standard(first) && self.source.module(first).is_none_or(Source::is_library) {
+            return Box::new(Diagnostic::unsupported(&format!("the module `{path}` is"), span));
+        }
+        self.absent = Some(Absent::Module(part.to_string()));
+        if let Some(file) = self.source.compiled(part) {
+            // Such a module can only run inside of a Python. This is the only place that says no to it.
+            let is_python = file.ends_with(".pyc");
+            let what = if is_python { "there without its Python code" } else { "written in C or the like" };
+            return Box::new(Diagnostic::unsupported(&format!("`{part}`, which is {what}, is"), span));
+        }
+        let title = format!("there is no module `{part}`");
+        if typhon_base::is_of_other_system(first) {
+            let problem = Diagnostic::new("E0305", title, span, "");
+            return Box::new(problem.note("Python only has it on another system"));
+        }
+        let file = part.replace('.', "/");
+        let help = format!("this needs the file `{file}.py` or `{file}/__init__.py` next to the program");
+        Box::new(Diagnostic::new("E0305", title, span, "").help(help))
     }
 
     /// Makes sure that a file of the library is there.
@@ -880,7 +1002,7 @@ impl<'a> Parser<'a> {
             matches!(self.file, Source::FUNCTIONS | Source::BASED) || is_one("asyncio") || is_one("collections");
         // Any class can finish something when nobody needs its objects any more.
         let is_meant = |&shared: &Sym| shares || shared == Sym::GIVE_UP;
-        if let Some(shared) = Sym::OF_LIBRARY.into_iter().filter(is_meant).find(is_shared) {
+        if let Some(shared) = Sym::OF_LIBRARY.iter().copied().filter(is_meant).find(is_shared) {
             return shared;
         }
         if let Some(&own) = self.library_names.get(&name) {
@@ -923,7 +1045,9 @@ impl<'a> Parser<'a> {
         self.block("if")?;
         self.only_types = false;
         if matches!(self.tok.kind, Kind::Else | Kind::Elif) {
-            return unsupported("another branch after `if TYPE_CHECKING:` is", self.span());
+            // Then the other one says what the names are while the program runs.
+            self.needs = Some(Need::Other(at.lo));
+            return fail("this has another branch", self.span(), "");
         }
         self.for_types.get_or_insert(Span::new(at.lo, self.last));
         Ok(())
@@ -950,14 +1074,24 @@ impl<'a> Parser<'a> {
     }
 }
 
-#[cold]
-fn missing(part: &str, path: &str, span: Span) -> Box<Diagnostic> {
-    let first = part.split('.').next().unwrap_or(part);
-    if part == path && typhon_base::is_standard(first) {
-        return Box::new(Diagnostic::unsupported(&format!("the module `{path}` is"), span));
-    }
-    let title = format!("there is no module `{part}`");
-    let file = part.replace('.', "/");
-    let help = format!("this needs the file `{file}.py` or `{file}/__init__.py` next to the program");
-    Box::new(Diagnostic::new("E0305", title, span, "").help(help))
+/// Whether the library lists every name of a module that Python has and Typhon doesn't. The lists
+/// come from macOS, and in these modules other systems have names of their own.
+fn knows_all_names(module: &str) -> bool {
+    const OF_SYSTEM: [&str; 14] = [
+        "errno",
+        "fcntl",
+        "locale",
+        "mmap",
+        "os",
+        "pathlib",
+        "resource",
+        "select",
+        "signal",
+        "socket",
+        "subprocess",
+        "sys",
+        "termios",
+        "tty",
+    ];
+    cfg!(target_os = "macos") || !OF_SYSTEM.contains(&module)
 }

@@ -5,6 +5,7 @@
 //! isn't.
 
 use crate::examples::{header_end, next_line};
+use crate::imports::{import_at, imports};
 use crate::lexer::Lexer;
 use crate::token::{Kind, Token};
 use std::ops::Range;
@@ -90,29 +91,18 @@ impl<'a> Reader<'a> {
 
     /// What a module and some of its functions are called here.
     pub fn names(&self, module: &str, all: &[&'static str]) -> Names<'a> {
-        let words = &self.words;
-        let which = |name: usize| all.iter().position(|&function| function == self.text(name));
         // The names of the module and of its functions.
         let (mut modules, mut functions) = (vec![], vec![]);
-        for at in 0..words.len() {
-            let known_as = |name: usize| if self.kind(name + 1) == Some(Kind::As) { name + 2 } else { name };
-            let starts = |at: usize| at == 0 || starts_statement(words, at);
-            match words[at].kind {
-                Kind::Import if starts(at) => {
-                    let names = (at + 1..next_line(words, at)).filter(|&name| self.text(name) == module);
-                    let names = names.filter(|&name| matches!(words[name - 1].kind, Kind::Import | Kind::Comma));
-                    modules.extend(names.map(|name| self.text(known_as(name))));
+        for import in imports(&self.words).into_iter().filter(|import| import.dots == 0) {
+            if import.module(|at| self.text(at)) != module {
+                continue;
+            }
+            for name in import.names {
+                let which = all.iter().position(|&function| function == self.text(name.original));
+                match import.is_from {
+                    true => functions.extend(which.map(|which| (self.text(name.name), which))),
+                    false => modules.push(self.text(name.name)),
                 }
-                Kind::From if starts(at) && self.kind(at + 2) == Some(Kind::Import) && self.text(at + 1) == module => {
-                    for name in at + 3..next_line(words, at) {
-                        if words[name - 1].kind != Kind::As
-                            && let Some(which) = which(name)
-                        {
-                            functions.push((self.text(known_as(name)), which));
-                        }
-                    }
-                }
-                _ => {}
             }
         }
         Names { all: all.to_vec(), modules, functions }
@@ -453,23 +443,19 @@ pub fn bindings(words: &[Token], within: Range<usize>) -> Vec<Binding> {
             start = at;
         }
         let end = next_line(words, at).min(within.end);
+        let is_first = start == at || start + 1 == at && words[start].kind == Kind::Async;
         match kind {
-            Kind::Def | Kind::Class if start == at => {
+            Kind::Def | Kind::Class if is_first => {
                 add(vec![at + 1], None);
                 at = end_of_block(words, header_end(words, at));
                 continue;
             }
-            Kind::Import if depth == 0 => {
-                let is_first =
-                    |&name: &usize| matches!(words[name - 1].kind, Kind::Import | Kind::Comma | Kind::OpenParen);
-                let known_as = |name: usize| {
-                    let end = (name..end).find(|&at| matches!(words[at].kind, Kind::Comma | Kind::CloseParen));
-                    let end = end.unwrap_or(next_line(words, name));
-                    if words.get(end - 2).is_some_and(|word| word.kind == Kind::As) { end - 1 } else { name }
-                };
-                let names = (at + 1..end).filter(|&name| words[name].kind == Kind::Name);
-                add(names.filter(is_first).map(known_as).collect(), None);
-                at = end;
+            Kind::Import | Kind::From => {
+                let imports = import_at(words, at);
+                let names = imports.iter().flat_map(|import| &import.names).map(|name| name.name);
+                add(names.filter(|&name| words[name].kind == Kind::Name).collect(), None);
+                // `raise error from None` has no import.
+                at = imports.first().map_or(at + 1, |import| import.statement.end);
                 continue;
             }
             Kind::Walrus if at > 0 => add(vec![at - 1], None),
@@ -478,7 +464,7 @@ pub fn bindings(words: &[Token], within: Range<usize>) -> Vec<Binding> {
                 at = header_end(words, at);
                 continue;
             }
-            Kind::For if start == at => {
+            Kind::For if is_first => {
                 let to = (at..end).find(|&at| words[at].kind == Kind::In).unwrap_or(end);
                 add(targets(words, at + 1..to), None);
             }

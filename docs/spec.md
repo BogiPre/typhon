@@ -314,6 +314,79 @@ compiles every example.
 Typhon doesn't rebuild what is already good. uv manages packages, Ruff formats and lints, and ty or Pyrefly work in the
 editor with the same code.
 
+### Packages
+
+A program can use the packages that uv, pip, Poetry, PDM, Hatch or conda has installed. There is nothing to configure,
+because all of these tools leave the same behind: an environment, which is a folder with a `site-packages` in it.
+
+**Finding the environment.** Typhon takes the first of these that is there:
+
+1. The active environment: `VIRTUAL_ENV`, which `uv run` sets too, or `CONDA_PREFIX` unless that is conda's `base`. One
+   that was removed doesn't count.
+2. The nearest `.venv` in the folder of the program or above it, and then in the current folder or above that.
+3. Conda's `base`.
+4. The first Python on the `PATH`.
+
+An `import` looks where Python looks, and in the same order: next to the program and in `PYTHONPATH`, then in the
+standard library, then in the environment, then in the packages of the user and the system if the environment sees
+those. Folders without an `__init__.py` work, and so do projects that are installed as they are, with `pip install -e`
+or `uv sync`. What `.pth` and `.start` files want to run at the start of Python doesn't run. Typhon only reads from them
+where such a project is.
+
+The program does what Python 3.15 does with these packages, also if the environment belongs to another version. Messages
+about a package name that version then.
+
+**What gets into a program.** Packages are compiled together with the program, from their Python code. Before that,
+Typhon follows the names from the program into the packages, and leaves out what nobody needs and what does nothing by
+itself: functions, methods, variables with a fixed value, and classes that only define such things. It only compares
+words, so it can keep more than the program needs. Every other statement stays, because Python runs it when it imports
+the package, and so does every import. If Typhon can't compile one of those, that is an error, as in the program's own
+files. If a function of a package imports a module that isn't installed, that is a `ModuleNotFoundError` when the program
+gets there, as in Python.
+
+**What is settled before the program runs.** Tests of `sys.version_info`, `sys.platform`, `os.name`,
+`sys.implementation.name` and `TYPE_CHECKING` have their answer when a program is compiled, if a single import gives
+these names their value, and nothing else does. (With `import os` and `import os.path`, there are two for `os`.) So does
+a `try` that only imports something and has an `except ImportError`. Only the branch that runs is compiled. The other
+one still has to be right Python, and what it assigns belongs to the function around it. That holds for the program's
+own files, too. The answers are those of CPython 3.15 on the system that compiles. A module or a name that Python has
+and Typhon doesn't is never treated as missing: that is an error.
+
+**Types** come from the code of the package. Where it has none, they come from its stubs: first from a package such as
+`types-requests`, then from a `.pyi` next to the module. Typhon only takes types from stubs that say something exact, so
+not `Any`, type variables or functions with several signatures. The compiler works out what is still missing, from the
+code of the package and from how the program uses it. That holds for `typhon check` too, also with `--strict`. No command
+writes into an installed file.
+
+**Compiled modules.** A module written in C, Rust or Cython can't be part of a program, nor can one of which only the
+`.pyc` file is there. The error names the module, the
+package and its version. There are two ways around it that packages often have themselves: a Python file with the same
+name next to the compiled one, and Python code in an `except ImportError`. Typhon takes those.
+
+**A missing package** is an error before the start, with the command that installs it. Which one that is depends on the
+project: its lock file, its `pyproject.toml`, `requirements.txt`, `Pipfile` or `environment.yml`, or the list at the
+start of a script (`# /// script`).
+
+```
+error[E0305]: there is no module `requests`
+  --> main.py:3:8
+   |
+ 3 | import requests
+   |        ^^^^^^^^
+   |
+help: `pyproject.toml` lists it, and `uv sync` installs it
+```
+
+**`importlib.metadata`** knows the packages that were installed when the program was compiled. The answers are in the
+program, so a finished one gives them without its environment: versions, requirements, entry points, the other fields,
+and the lists of files. If the program names the packages it asks about, only those get in, and otherwise all of them.
+The files themselves stay where they are, so reading one needs the environment. `EntryPoint.load` isn't supported,
+because it imports a module by a name that is only known while the program runs.
+
+**The limit is the standard library.** Many packages from PyPI don't compile, because they need a module that Typhon
+doesn't have, such as `inspect` or `threading`. The error names it, with the line in the package and the import in the
+program that leads there.
+
 ## 8. Dependencies
 
 | | What | Why it earns its place |

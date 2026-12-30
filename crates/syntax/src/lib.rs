@@ -7,18 +7,25 @@
 #![forbid(unsafe_code)]
 
 mod about;
+mod asked;
 mod bases;
 mod evaluated;
 mod examples;
 mod frames;
 mod generic;
+mod grammar;
+mod harmless;
+mod imports;
 mod left_out;
 mod lexer;
 pub mod listed;
 mod lives;
+mod meanings;
 mod packed;
 mod parser;
+mod reached;
 mod split;
+mod stubs;
 mod symbols;
 mod texts;
 mod timed;
@@ -29,16 +36,20 @@ mod wrap;
 mod written;
 
 pub use about::{Detail, Fact};
+pub use asked::{Asked, asked};
 pub use bases::Above;
 pub use evaluated::{EvaluatedText, evaluated};
 pub use examples::{Examples, examples};
 pub use frames::entry;
 pub use generic::{Generic, Item, StandsFor, TypeParam};
+pub use imports::{Import, Imported, imports, modules};
 pub use left_out::LeftOut;
 pub use lives::Lives;
 pub use packed::{PackedFormats, packed};
 pub use parser::{instead, methods_of_bytes, methods_of_class, parse, parse_partly};
+pub use reached::{Unreached, unreached};
 pub use split::{Act, Written};
+pub use stubs::with_types;
 pub use symbols::{Builtin, LATER, Side, Sym, Symbols};
 pub use timed::{STATEMENT, TimedTexts, timed};
 pub use token::{Kind, Token};

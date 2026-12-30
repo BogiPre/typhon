@@ -1,0 +1,19 @@
+error[E0901]: `frozen_thing`, which is written in C or the like, is not supported yet
+  --> main.py:3:8
+   |
+ 3 | import frozen_thing
+   |        ^^^^^^^^^^^^
+   |
+   = note: it is in `.venv/lib/python3.15/site-packages/frozen_thing/__init__.abi3.so`
+help: a program with it needs Python itself, or another package that has only Python code
+
+error[E0901]: `old_thing`, which is there without its Python code, is not supported yet
+  --> main.py:4:8
+   |
+ 4 | import old_thing
+   |        ^^^^^^^^^
+   |
+   = note: it is in `.venv/lib/python3.15/site-packages/old_thing.pyc`
+help: a program with it needs Python itself, or another package that has only Python code
+
+2 errors in main.py

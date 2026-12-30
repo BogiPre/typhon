@@ -1,4 +1,4 @@
-# Later: EpollSelector DevpollSelector
+# Later: EpollSelector DevpollSelector ABCMeta Mapping abstractmethod namedtuple
 # Waits for one of many files, with the way of the system that suits best.
 import sys
 from builtins.system import _failure, _goes_on

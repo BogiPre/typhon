@@ -1,4 +1,4 @@
-# Later: BufferedReader.raw BufferedWriter.raw BufferedRandom.raw TextIOWrapper.newlines StringIO.newlines StringIO.line_buffering TextIOBase.newlines TextIOBase.encoding TextIOBase.errors StringIO.encoding StringIO.errors TextIOWrapper.__init_subclass__ BufferedReader.__init_subclass__ BufferedWriter.__init_subclass__ BufferedRandom.__init_subclass__
+# Later: BufferedReader.raw BufferedWriter.raw BufferedRandom.raw TextIOWrapper.newlines StringIO.newlines StringIO.line_buffering TextIOBase.newlines TextIOBase.encoding TextIOBase.errors StringIO.encoding StringIO.errors TextIOWrapper.__init_subclass__ BufferedReader.__init_subclass__ BufferedWriter.__init_subclass__ BufferedRandom.__init_subclass__ GenericAlias
 # Files, and texts that can stand in for one. A function without code is one of the runtime.
 from typing import Callable, Iterable, Literal, Protocol, Self, StrPath
 from builtins import BlockingIOError

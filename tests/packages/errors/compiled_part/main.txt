@@ -1,0 +1,15 @@
+error[E0901]: `speedy._speed`, which is written in C or the like, is not supported yet
+  --> .venv/lib/python3.15/site-packages/speedy/__init__.py:1:6
+   |
+ 1 | from speedy._speed import add
+   |      ^^^^^^^^^^^^^
+   |
+  ::: main.py:3:1
+   |
+ 3 | import speedy
+   | ------------- the program imports it here
+   |
+   = note: it is in the package `speedy` 4.2 in `.venv`
+help: a program with it needs Python itself, or another package that has only Python code
+
+1 error in .venv/lib/python3.15/site-packages/speedy/__init__.py

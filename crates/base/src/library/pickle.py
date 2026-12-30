@@ -1,4 +1,4 @@
-# Later: Pickler Unpickler PickleBuffer whichmodule dump(buffer_callback) dumps(buffer_callback) load(encoding) load(errors) load(buffers) loads(encoding) loads(errors) loads(buffers)
+# Later: Pickler Unpickler PickleBuffer whichmodule dump(buffer_callback) dumps(buffer_callback) load(encoding) load(errors) load(buffers) loads(encoding) loads(errors) loads(buffers) ADDITEMS APPEND APPENDS BINBYTES BINBYTES8 BINFLOAT BINGET BININT BININT1 BININT2 BINPERSID BINPUT BINSTRING BINUNICODE BINUNICODE8 BUILD BYTEARRAY8 DICT DUP EMPTY_DICT EMPTY_LIST EMPTY_SET EMPTY_TUPLE EXT1 EXT2 EXT4 FALSE FLOAT FRAME FROZENSET FunctionType GET GLOBAL INST INT LIST LONG LONG1 LONG4 LONG_BINGET LONG_BINPUT MARK MEMOIZE NEWFALSE NEWOBJ NEWOBJ_EX NEWTRUE NEXT_BUFFER NONE OBJ PERSID POP POP_MARK PROTO PUT
 # The runtime walks through the value or the bytes, and the compiler says which types there are.
 from io import BufferedIOBase
 from typing import Any

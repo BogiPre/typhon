@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: My.Tool
+Version: 1.2.post1
+Summary: A tool
+Author-email: A <a@example.com>
+License-Expression: MIT
+Keywords: a b
+Classifier: One
+Classifier: Two
+Provides-Extra: color
+Requires-Dist: rich>=13; extra == 'color'
+Requires-Dist: plugin
