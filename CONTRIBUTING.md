@@ -64,20 +64,9 @@ instead. GitHub adds those lines when it merges, so that everyone is named once.
 
 AI is welcome, under three conditions:
 
-- **Use a model from this list.** They are the best ones for code that their makers offer.
-- **Name it** in the commits, with its line from the list.
+- **Use the newest model** that its maker offers.
+- **Name it** in the commits: `Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>`.
 - **Answer for it.** You have read and tested everything, and can explain it.
-
-| Maker | Line at the end of the commits |
-|---|---|
-| Anthropic | `Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>` |
-| | `Co-authored-by: Claude Fable 5.2 <noreply@anthropic.com>` |
-| Google | `Co-authored-by: Gemini 4 Carbon <noreply@google.com>` |
-| | `Co-authored-by: Gemini 4 Neon <noreply@google.com>` |
-| OpenAI | `Co-authored-by: GPT-6.3 Astra <noreply@openai.com>` |
-
-`message` refuses other models. If a maker has a better one, propose it with a pull request that changes only this list.
-What counts for the code itself is the same for everyone: the tests, the coverage and the review.
 
 ## A new version
 
@@ -90,7 +79,5 @@ system. Once it is merged and CI is green on `main`, a tag publishes that commit
 git tag v0.2.0 origin/main && git push origin v0.2.0
 ```
 
-Tags stay where they are. If something is wrong with a version, the next one fixes it.
-
-GitHub locks a release once it is published: nobody can change its files or its tag any more. So a mistake in one needs
-a new version.
+GitHub locks a release once it is published: nobody can change its files or its tag any more. If something is wrong with
+a version, the next one fixes it.
