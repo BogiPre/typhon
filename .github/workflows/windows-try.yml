@@ -1,0 +1,136 @@
+name: Windows try
+
+on:
+  push:
+    branches: [feat/windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-try
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.101.0
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15.3"
+      - run: cargo build --workspace --locked
+      - name: Hello
+        if: always()
+        run: |
+          set +e
+          T=$(ls target/debug/typhon.exe)
+          mkdir -p try && cd try
+          cat > hello.py <<'PY'
+          print("Hello ä€😀", 1 / 3, 2**100, [x * x for x in range(5)])
+          PY
+          cat > deep.py <<'PY'
+          def f(n: int) -> int:
+              return 0 if n < 0 else f(n + 1) + 1
+
+
+          print(f(0))
+          PY
+          cat > fails.py <<'PY'
+          def f(xs: list[int], n: int) -> int:
+              return xs[n] // (n - 3)
+
+
+          print(f([1, 2, 3, 4], 2))
+          try:
+              print(f([1, 2, 3, 4], 3))
+          except ZeroDivisionError as error:
+              print(error)
+          print(f([1], 5))
+          PY
+          for f in hello fails deep; do
+            for how in "python $f.py" "../$T check $f.py" "../$T run $f.py" "../$T build $f.py" "./$f.exe"; do
+              echo "== $how"; timeout 60 $how 2>&1 </dev/null | head -c 3000; echo "-> ${PIPESTATUS[0]}"
+            done
+          done
+      - name: Facts
+        if: always()
+        run: |
+          cat > facts.py <<'PY'
+          import ctypes, math, os, sys, winreg
+
+
+          def said(text):
+              try:
+                  print(text, "=>", eval(text))
+              except Exception as error:
+                  print(text, "=>", type(error).__name__, error, error.args)
+
+
+          big = [2**64, 2**100 + 1, 3**200, 10**50, 7**77, 2**1024, 10**400, 3**700, 2**2000 - 1, 123456789**40, 10**23, 10**22 + 1]
+          for function in (math.log, math.log2, math.log10):
+              print(function.__name__, [function(x).hex() for x in [2.0, 3.0, 10.0, 0.1, 5, 1e300, 7e-310, *big]])
+          print("log with base", [math.log(x, 10).hex() for x in big], [math.log(x, 2).hex() for x in big])
+          a, b, c = 2**31 - 1, 2**31, -(2**31) - 1
+          for text in [
+              f"sum([0.1] * 10 + [{x}] + [0.1] * 10 + [1e16, 1.0, -1e16])" for x in (a, b, c, 2**62, 2**63)
+          ] + [
+              f"sum([{x}, {y}] + [0.1] * 10 + [1e16, 1.0, -1e16])" for x in (1, a, b, c) for y in (1, a, b, c)
+          ] + [
+              f"sum([0.1] * 10 + [1e16, 1.0, -1e16], {x})" for x in (1, a, b, c)
+          ] + [
+              f"sum([0.1j] * 10 + [{x}, 1e16, 1.0, -1e16, 0.1])" for x in (1, a, b, c)
+          ] + [
+              f"sum([1e16, {x}, -1e16])" for x in (1, a, b, c)
+          ] + [
+              "os.path.isdevdrive('.')", "os.path.isdevdrive('C:/')", "os.path.isdevdrive('D:/')", "os.path.isdevdrive('Q:/')",
+              "winreg.QueryValueEx(winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\\CurrentControlSet\\Control\\FileSystem'), 'LongPathsEnabled')",
+              "os.makedirs(os.path.abspath('/'.join(['long' * 20] * 6)))", "len(os.getcwd()), os.listdir('/'.join(['long' * 20] * 5))",
+              "open('/'.join(['long' * 20] * 6) + '/a.txt', 'w')", "len(os.path.realpath('/'.join(['long' * 20] * 6) + '/a.txt'))",
+              "os.stat('/'.join(['long' * 20] * 6)).st_size >= 0", "os.chdir('/'.join(['long' * 20] * 6))", "os.system('exit 259')",
+          ]:
+              said(text)
+          PY
+          python facts.py
+      - name: Unit tests
+        if: always()
+        run: cargo test --workspace --locked --no-fail-fast --exclude typhon 2>&1 | grep -v "\.\.\. ok$" | tail -n 150
+      - name: Suite
+        if: always()
+        run: |
+          cargo test -p typhon --locked --no-fail-fast 2>&1 | grep -v "^note: \|^$" > suite.txt || true
+          grep "^test \|tests failed" suite.txt
+          python - <<'PY'
+          import re
+
+          lines = open("suite.txt", encoding="utf-8", errors="replace").read().split("\n")
+          text = lambda line: line.split(": ", 1)[1].replace("\\r", "")
+          for at, line in enumerate(lines):
+              if line.startswith("assertion `left == right` failed"):
+                  print("##", line[34:400])
+                  sides = [text(next(x for x in lines[at:] if x.startswith(start))) for start in ("  left: ", " right: ")]
+                  ours, theirs = [side.split("\\n") for side in sides]
+                  for one, other in zip(ours + [""], theirs + [""]):
+                      if one != other:
+                          print("  ours:  ", one[:600])
+                          print("  python:", other[:600])
+                          break
+                  print("  end:   ", " | ".join(ours[-4:])[-700:])
+              elif "panicked at" in line and not lines[at + 1].startswith("assertion `left"):
+                  print("##", line[:200], *[x[:1500] for x in lines[at + 1:at + 12]], sep="\n")
+          PY
