@@ -104,9 +104,9 @@ def page(found: All) -> str:
     text = f"""# Performance
 
 The same programs with Typhon, in Rust and on CPython. A script measures all of this and writes this page. Every
-program it knows is on it, also those where Typhon loses. The computer has nothing else to do then. GitHub also measures
-each merge, but on a computer that others use too, so [its history of every program](https://liteykin.github.io/typhon/)
-shows what a change did, and this page how fast Typhon is.
+program it knows is on it, also those where Typhon loses. The computer has nothing else to do then. GitHub measures what
+gets merged on a computer that others use too, so [its history of every program](https://liteykin.github.io/typhon/) shows
+what a change did, and this page how fast Typhon is.
 
 | | |
 |---|---|
