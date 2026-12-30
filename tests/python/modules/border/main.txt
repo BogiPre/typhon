@@ -1,0 +1,96 @@
+TypeError: number() argument 'n' must be int, not str
+TypeError: number() argument 'n' must be int, not float
+TypeError: number() argument 'n' must be int, not bool
+TypeError: number() argument 'n' must be int, not None
+OverflowError: number() argument 'n' has an int that is too large for 64 bits
+OverflowError: number() argument 'n' has an int that is too large for 64 bits
+TypeError: real() argument 'x' must be float, not int
+TypeError: real() argument 'x' must be float, not str
+TypeError: text() argument 's' must be str, not bytes
+TypeError: text() argument 's' must be str, not Text
+UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 0: surrogates not allowed
+TypeError: data() argument 'b' must be bytes, not str
+fine b'a'
+TypeError: choice() argument 'value' must be int | str | list[int] | None, not float
+TypeError: choice() argument 'value' must be int | str | list[int] | None, but there is str in it
+OverflowError: choice() argument 'value' has an int that is too large for 64 bits
+fine 100
+AttributeError: only the objects of 'Sum' have their 'most'
+fine True
+TypeError: Card.__eq__() argument 'other' must be Card, not int
+TypeError: items() argument 'all' must be list[int], not tuple
+TypeError: items() argument 'all' must be list[int], but there is str in it
+OverflowError: items() argument 'all' has an int that is too large for 64 bits
+TypeError: table() argument 'all' must be dict[str, list[float]], but there is int in it
+TypeError: table() argument 'all' must be dict[str, list[float]], but there is int in it
+TypeError: table() argument 'all' must be dict[str, list[float]], but there is int in it
+TypeError: pair() argument 'both' must be tuple[int, str], but there is int in it
+TypeError: pair() argument 'both' must be tuple[int, str], not tuple
+TypeError: pair() argument 'both' must be tuple[int, str], not list
+TypeError: named() argument 'both' must be Pair, not tuple
+TypeError: named() argument 'both' must be Pair, but there is str in it
+fine None
+TypeError: color() argument 'one' must be Color, not int
+fine None
+TypeError: point() argument 'one' must be Point, not int
+TypeError: point() argument 'one' must be Point, not Point
+TypeError: points() argument 'all' must be list[Point], but there is None in it
+TypeError: numbers() argument 'all' must be set[int], but there is str in it
+TypeError: numbers() argument 'all' must be set[int], not frozenset
+TypeError: room() argument 'all' must be bytearray, not bytes
+TypeError: rest() argument 'all' must be tuple[int, ...], but there is str in it
+TypeError: rest() argument 'more' must be dict[str, str], but there is int in it
+fine None
+TypeError: Point() argument 'x' must be float, not int
+TypeError: Point.scale() argument 'by' must be float, not int
+TypeError: Point.scale() argument 'by' must be float, not str
+TypeError: unsupported operand type(s) for +: 'Point' and 'int'
+TypeError: unsupported operand type(s) for +: 'int' and 'Point'
+fine False
+TypeError: Point.x must be float, not str
+AttributeError: 'Point' object has no attribute 'y' and no __dict__ for setting new attributes
+TypeError: cannot set 'y' attribute of immutable type 'Point'
+AttributeError: nobody can delete an attribute of a compiled object
+TypeError: cannot pickle 'Point' object
+TypeError: cannot pickle 'Point' object
+TypeError: type 'Point' is not an acceptable base type, because it is compiled
+TypeError: type 'Open' is not an acceptable base type, because it is compiled
+TypeError: descriptor 'scale' for 'typhon.Object' objects doesn't apply to a 'int' object
+1.0 <class 'strict.Point'>
+TypeError: compiled code keeps keep() argument 'row', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep() argument 'row', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep() argument 'row', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep_all() argument 'rows', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep_all() argument 'rows', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep_one() argument 'found', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep_one() argument 'found', which other code can change too, so it needs a copy
+TypeError: compiled code keeps keep_and_return() argument 'row', which other code can change too, so it needs a copy
+[1]
+TypeError: compiled code keeps keep_view() argument 'data', which other code can change too, so it needs a copy
+array('h', [1, 2, 3]) 3
+TypeError: compiled code keeps keep_view() argument 'data', which other code can change too, so it needs a copy
+TypeError: keep_view() argument 'data' must be memoryview of whole numbers in one piece, not list
+TypeError: keep_view() argument 'data' must be memoryview of whole numbers in one piece, not array
+TypeError: keep_view() argument 'data' must be memoryview of whole numbers in one piece, not memoryview
+TypeError: keep_view() argument 'data' must be memoryview of whole numbers in one piece, not memoryview
+{'1': 1}
+TypeError: the key or value for dict[str, int] must be str, not int
+TypeError: the key or value for dict[str, int] must be str, not list
+TypeError: unhashable type: 'list'
+TypeError: the key or value for dict[str, int] must be str, not int
+TypeError: the key or value for dict[str, int] must be int, not str
+TypeError: the key or value for dict[str, int] must be str, not int
+fine [1208925819614629174706176]
+RecursionError: maximum recursion depth exceeded
+fine 1
+AttributeError: strict.calls can't change, because compiled code would not see that
+AttributeError: strict.LIMIT can't change, because compiled code would not see that
+AttributeError: strict.LIMIT can't change, because compiled code would not see that
+1 3 1
+fine 2
+TypeError: both() argument 'texts' must be list[str], not list
+ValueError: not now
+RecursionError: maximum recursion depth exceeded
+NotImplementedError: changing the `args` of an exception with other attributes is not supported yet
+RuntimeError: this module had to stop in the middle of something, so it can't go on
+RuntimeError: this module had to stop in the middle of something, so it can't go on

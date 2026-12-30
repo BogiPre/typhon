@@ -302,6 +302,21 @@ The third one needs care. LLVM can replace a loop with a formula, and be done wi
 | `typhon why app.py:12` | What a line costs, what is proven and why the rest isn't. It also takes a function (`app.py:area`) or an error (`E0201`), and without a question it prints all rules on one page |
 | `typhon update` | Replaces Typhon with the newest version, or with the one that is named. The script that installs Typhon is a part of the program, and does this too |
 
+**Python can use what Typhon compiled.** `--extension` makes modules for CPython, and `--wheel` packs them together with
+their source. [Compiled code in Python programs](wheels.md) says what crosses the border and how.
+
+- Python's stable ABI is all that a module uses, in the variant without a global lock. So one file works in every
+  version from 3.15 on. The addresses of Python's functions are looked up at the start, and nothing is linked.
+- What stands between both sides is a typed program that Typhon writes and compiles together with the modules. So the
+  checker proves that every type is converted, and the optimizer sees through it.
+- A module isn't alone in its process. It runs on the stack of its caller and in between it leaves nothing behind: no
+  signal handlers, no locale, no changed `errno` that somebody relies on. It holds Python's lock during a call, writes
+  through `sys.stdout`, and never ends the process. If compiled code has to stop in the middle of something, it goes
+  back to its caller, and the module refuses all calls from then on.
+- All modules of a wheel share one library with one memory. Objects of Python own those of compiled code, and never the
+  other way round. So Python's garbage collector never has to look inside.
+- There is one state for each process. So a second interpreter can't import the module.
+
 **Errors come in two lengths.** People get the short version above. `--json` has the whole chain of reasoning, with
 edits that a program can apply.
 
@@ -367,7 +382,7 @@ crates/
   native/      typhon run: machine code, the linker, reuse
   llvm/        typhon build
   insight/     why, strict mode, certain failures
-  typhon/      the command line, the cache, and all tests that run programs
+  typhon/      the command line, the cache, wheels, and all tests that run programs
 tests/         programs, failures, errors, answers, speed, generators
 ```
 

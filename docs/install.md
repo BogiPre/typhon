@@ -86,6 +86,9 @@ typhon build hello.py -o hello
 ./hello
 ```
 
+`typhon build --wheel` packs a whole project, so that `pip` and `uv` can install it and Python programs can
+import it. [Compiled code in Python programs](wheels.md) has more about that.
+
 ## From source
 
 You need [Rust](https://rustup.rs) 1.101 or newer, `git`, and a C compiler, which is `clang` from

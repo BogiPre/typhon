@@ -16,10 +16,7 @@ them comes first. `python3 tests/support/count.py --missing` lists every part th
 | | What | Done when |
 |---|---|---|
 | **Trust** | Editor support. `@promise(alloc=False)`, for a build that fails if speed is lost. `Annotated[int, range(256)]`, for small numbers in lists | Most untyped projects run without changes by hand |
-| **Into Python** | `typhon build --wheel` for macOS and Linux, then Windows, so that Python programs can use what Typhon compiled. In the other direction, typed packages that uv installed | A wheel speeds up a real project, and a program that needs a pure Python package compiles with it |
-
-A wheel from Typhon has the compiled code and the source. So on a platform without compiled code it works too, only
-slower, and nobody who installs it needs Typhon or a compiler.
+| **Into Python** | [Wheels](wheels.md) for Windows, once Typhon runs there, and releases on PyPI, Homebrew, Scoop and winget. In the other direction, typed packages that uv installed | A wheel speeds up a real project, and a program that needs a pure Python package compiles with it |
 
 ## After version 1
 

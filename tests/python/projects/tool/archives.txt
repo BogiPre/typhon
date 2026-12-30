@@ -1,0 +1,70 @@
+tool-2-py3-none-any.whl
+== tool.py
+"""A project with a single file, whose command is a compiled program."""
+
+import sys
+
+
+def main() -> int:
+    print("arguments:", *sys.argv[1:])
+    return len(sys.argv) - 1
+== tool-2.dist-info/METADATA
+Metadata-Version: 2.4
+Name: tool
+Version: 2
+== tool-2.dist-info/WHEEL
+Wheel-Version: 1.0
+Generator: typhon
+Root-Is-Purelib: true
+Tag: py3-none-any
+== tool-2.dist-info/entry_points.txt
+[console_scripts]
+say-it = tool:main
+
+== tool-2.dist-info/RECORD
+tool-2-py3-none-PLATFORM.whl
+== tool-2.data/scripts/say-it
+== tool.py
+"""A project with a single file, whose command is a compiled program."""
+
+import sys
+
+
+def main() -> int:
+    print("arguments:", *sys.argv[1:])
+    return len(sys.argv) - 1
+== tool-2.dist-info/METADATA
+Metadata-Version: 2.4
+Name: tool
+Version: 2
+== tool-2.dist-info/WHEEL
+Wheel-Version: 1.0
+Generator: typhon
+Root-Is-Purelib: false
+Tag: py3-none-PLATFORM
+== tool-2.dist-info/RECORD
+tool-2.tar.gz
+== tool-2/PKG-INFO
+Metadata-Version: 2.4
+Name: tool
+Version: 2
+== tool-2/pyproject.toml
+[build-system]
+requires = ["typhon-compiler"]
+build-backend = "typhon_build"
+
+[project]
+name = "tool"
+version = "2"
+
+[project.scripts]
+say-it = "tool:main"
+== tool-2/tool.py
+"""A project with a single file, whose command is a compiled program."""
+
+import sys
+
+
+def main() -> int:
+    print("arguments:", *sys.argv[1:])
+    return len(sys.argv) - 1

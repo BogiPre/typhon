@@ -11,6 +11,7 @@
 //! - `strict/`    must be accepted in strict mode, or rejected with the message in the `.txt` file
 //! - `typing/`    has no types, and must get exactly those in the `.txt` file
 //! - `fixing/`    must be changed as the `.txt` file says
+//! - `python/`    must do the same in CPython as compiled modules, and as wheels
 //! - `answers/`   must be explained by `why` and `show` with exactly the `.txt` file
 //!
 //! A test is a file, or a folder with several files around its `main.py`. All other folders only
@@ -21,6 +22,7 @@
 mod building;
 mod messages;
 mod programs;
+mod python;
 mod stops;
 mod typing;
 

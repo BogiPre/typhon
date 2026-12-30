@@ -871,6 +871,21 @@ pub enum Base {
     Object,
 }
 
+/// A name that other files can import.
+#[derive(Clone, Copy, Debug)]
+pub struct Offer {
+    pub file: u32,
+    pub name: Sym,
+    pub what: Offered,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Offered {
+    /// What the tree calls it.
+    Name(Sym),
+    File(u32),
+}
+
 /// A class inside of another one.
 #[derive(Clone, Copy, Debug)]
 pub struct Nested {
@@ -1064,6 +1079,8 @@ pub struct Tree<'a> {
     pub taken: Vec<Taken>,
     /// The name of each file, as other files import it.
     pub modules: Vec<&'a str>,
+    /// What Python finds in each file, if this is for a module of its own.
+    pub offers: Vec<Offer>,
     /// Where each file of the program was imported first. Empty if there is only one.
     pub imported: Vec<Span>,
     /// The further bases of classes that have more than one, with the number of the class and the

@@ -270,7 +270,8 @@ impl<'t, 'a> Checker<'t, 'a> {
             notes: Default::default(),
             made: Default::default(),
             gives_new: Default::default(),
-            counts_calls: false,
+            // There is no other way to find out how much is left of a stack of someone else.
+            counts_calls: source.is_for_python(),
             no_init: Default::default(),
             alike: Default::default(),
             ends_early: Default::default(),

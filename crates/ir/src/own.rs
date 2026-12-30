@@ -59,7 +59,12 @@ pub(crate) fn taken_by(f: &Function, op: Op, mut each: impl FnMut(Val)) {
     match op {
         Op::Wide(_, args, _) => f.list(args).iter().filter(|a| f.ty(**a) == Type::Word).for_each(|&a| each(a)),
         Op::Runtime(
-            Routine::WordInto | Routine::WordGive | Routine::WordDrop | Routine::Drop | Routine::Throw,
+            Routine::WordInto
+            | Routine::WordGive
+            | Routine::WordDrop
+            | Routine::Drop
+            | Routine::Throw
+            | Routine::PythonHand,
             args,
         ) => f.list(args).iter().for_each(|&a| each(a)),
         Op::Call(_, args) => f.list(args).iter().filter(|a| f.is_handed_over(f.ty(**a))).for_each(|&a| each(a)),

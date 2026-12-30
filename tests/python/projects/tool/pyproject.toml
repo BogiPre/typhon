@@ -1,0 +1,10 @@
+[build-system]
+requires = ["typhon-compiler"]
+build-backend = "typhon_build"
+
+[project]
+name = "tool"
+version = "2"
+
+[project.scripts]
+say-it = "tool:main"

@@ -1,0 +1,3 @@
+# Kit
+
+Counts "things" — quickly.

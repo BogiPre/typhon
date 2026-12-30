@@ -252,7 +252,7 @@ impl<'t, 'p> Translator<'t, 'p> {
     /// The code of a block without its parameters, and the label where it ends.
     fn block(&mut self, block: Block) -> (String, String) {
         self.label = format!("b{}", block.0);
-        if block == Block(0) && self.program.recursive[self.function as usize] {
+        if block == Block(0) && self.program.recursive[self.function as usize] && !self.constants.is_library() {
             self.test_stack();
         }
         if self.f.loops.iter().any(|l| l.runs && l.header == block) {

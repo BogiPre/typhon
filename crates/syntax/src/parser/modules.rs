@@ -44,6 +44,9 @@ const ELSEWHERE: [&str; 25] = [
 /// The name of the file that is run.
 pub(super) const MAIN: &str = "__main__";
 
+/// The part of the library for code that stands between a program and CPython.
+const PYTHON: &str = "builtins.python";
+
 /// Modules of the library with some names that only mean something to the parser.
 const PARTLY: [&str; 6] = ["collections", "collections.abc", "contextlib", "copy", "dataclasses", "functools"];
 
@@ -774,6 +777,11 @@ impl<'a> Parser<'a> {
         if self.in_timed && path == MAIN {
             return Ok(Source::MAIN);
         }
+        if path == PYTHON && self.source.is_for_python() {
+            let file = self.source.module(PYTHON).expect("it is a part of the library");
+            self.library_file(file)?;
+            return Ok(file);
+        }
         let ends = path.match_indices('.').map(|(at, _)| at).chain([path.len()]);
         let mut file = 0;
         for end in ends {
@@ -820,12 +828,22 @@ impl<'a> Parser<'a> {
 
     /// What the library needs for itself is nothing that a program can import.
     pub(super) fn hide_natives(&mut self) {
+        let python = self.source.module(PYTHON).filter(|_| self.source.is_for_python());
         for function in self.tree.functions.iter().filter(|function| function.remarks.is_native) {
-            self.files[self.source.file_of(function.name.at)].given.remove(&function.name.sym);
+            let file = self.source.file_of(function.name.at);
+            if Some(file) != python {
+                self.files[file].given.remove(&function.name.sym);
+            }
         }
         let symbols = &self.tree.symbols;
+        let is_open = |name: &str| match name {
+            "_exit" => true,
+            // Python says when it ends.
+            "_run_exitfuncs" => python.is_some(),
+            name => !name.starts_with('_'),
+        };
         for names in &mut self.files[Source::PRELUDE + 1..Source::IMPORTED] {
-            names.given.retain(|&sym, _| symbols.name(sym) == "_exit" || !symbols.name(sym).starts_with('_'));
+            names.given.retain(|&sym, _| is_open(symbols.name(sym)));
         }
         for file in Source::PRELUDE + 1..Source::IMPORTED {
             for name in self.source.of_other_system(file) {
@@ -833,6 +851,21 @@ impl<'a> Parser<'a> {
                 own.and_then(|name| self.files[file].given.remove(&name));
             }
         }
+    }
+
+    /// Lists what Python finds in the files of the program, if it asks for that.
+    pub(super) fn note_offers(&mut self) {
+        if !self.source.is_for_python() {
+            return;
+        }
+        for (file, names) in self.files.iter().enumerate().skip(Source::IMPORTED) {
+            let known = names.known.iter().filter(|(_, own)| names.given.contains_key(own));
+            let known = known.map(|(&name, &own)| (name, Offered::Name(own)));
+            let modules = names.modules.iter().map(|(&name, &file)| (name, Offered::File(file as u32)));
+            let offer = |(name, what)| Offer { file: file as u32, name, what };
+            self.tree.offers.extend(known.chain(modules).map(offer));
+        }
+        self.tree.offers.sort_by_key(|offer| (offer.file, offer.name.0));
     }
 
     /// `sys.exit` has no code. Whoever calls it raises an exception.

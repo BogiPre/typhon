@@ -6,8 +6,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+repository = "https://github.com/Liteykin/typhon"
+
+# Where `cargo binstall` finds the archives of a release.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/typhon-{ version }-{ target }.tar.gz"
+bin-dir = "typhon-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
 
 [dependencies]
+typhon-abi.workspace = true
 typhon-base.workspace = true
 typhon-check.workspace = true
 typhon-insight.workspace = true

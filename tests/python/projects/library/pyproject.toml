@@ -1,0 +1,31 @@
+[build-system]
+requires = ["typhon-compiler"]
+build-backend = "typhon_build"
+
+[project]
+name = "My.Kit"
+version = "1.0-RC1"
+description = "Numbers and words"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+keywords = ["numbers", "words"]
+authors = [
+    { name = "Somebody", email = "somebody@example.org" },
+    { name = "Nobody" },
+    { email = "nobody@example.org" },
+]
+classifiers = ["Typing :: Typed"]
+dependencies = []
+
+[project.optional-dependencies]
+more = ["other>=2", "one; python_version < '3.13'"]
+
+[project.urls]
+Repository = "https://example.org/kit"
+
+[project.entry-points."kit.parts"]
+words = "my_kit.words:count"
+
+[tool.typhon]
+except = ["my_kit.words"]

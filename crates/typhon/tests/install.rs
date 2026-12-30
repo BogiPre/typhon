@@ -435,6 +435,11 @@ fn updates_only_what_is_its_own() {
     fs::write(&list, entry("typhoon")).expect("it can be written");
     place.fails(2, "there is no release", || place.update(&typhon, &[], &[]));
 
+    let environment = place.folder.join("home/.local/pyvenv.cfg");
+    fs::write(&environment, "").expect("it can be written");
+    place.fails(2, "belongs to a package manager", || place.update(&typhon, &[], &[]));
+    fs::remove_file(environment).expect("it is there");
+
     let other = typhon.with_file_name("typhon-old");
     fs::rename(typhon, &other).expect("it is there");
     place.fails(2, "has another name than `typhon`", || place.update(&other, &[], &[]));

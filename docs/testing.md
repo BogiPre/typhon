@@ -11,6 +11,7 @@ CPython 3.15 decides what is right: nearly every test runs there, too, and has t
 | `strict/` | What strict mode accepts, and what it refuses |
 | `typing/`, `fixing/` | The changes of `typhon check --fix` are those in the `.txt` file |
 | `answers/` | `typhon why` says what is in the `.txt` file |
+| `python/` | CPython gets the same from a compiled module as from its source, and wheels are what installers expect |
 | `speed/`, `bench/` | The same programs in Python and in Rust: realistic ones in `large/`, single things in `small/`. And the scripts that measure them |
 | `fuzz/`, `tools/` | Scripts that write random programs, and other helpers |
 

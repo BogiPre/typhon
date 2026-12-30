@@ -650,6 +650,7 @@ impl<'a> Parser<'a> {
                 has_copies: false,
                 wrong_bases: vec![],
                 abstract_classes: vec![],
+                offers: vec![],
                 bases: vec![],
                 tests: None,
                 at_exit: None,
@@ -712,6 +713,7 @@ impl<'a> Parser<'a> {
         self.check_redirects()?;
         let own = (0..self.files.len()).filter(|&file| !Source::is_library(file));
         self.tree.only_there = own.flat_map(|file| self.files[file].helpers.iter().map(|known| known.0)).collect();
+        self.note_offers();
         self.check_finals()?;
         self.check_copied()?;
         self.all_read()

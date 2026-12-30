@@ -14,7 +14,7 @@ use crate::word::Word;
 use crate::{
     Context, barriers, bytes, calls, codecs, contents, context, copies, ends, errors, events, files, floats, format,
     hashes, json, keys, languages, large, lists, machine, maps, math, numbers, objects, options, packed, patterns,
-    pickling, pretty, records, signals, sockets, sorting, system, text, texts, unpickling, views, word,
+    pickling, pretty, python, records, signals, sockets, sorting, system, text, texts, unpickling, views, word,
 };
 use typhon_abi::Routine;
 
@@ -52,6 +52,19 @@ macro_rules! exports {
 }
 
 exports! {
+    PythonToInt = python::to_int(value: i64) -> i64;
+    PythonToFloat = python::to_float(value: i64) -> f64;
+    PythonToText = python::to_text(value: i64) -> Ref;
+    PythonToBytes = python::to_bytes(value: i64) -> Ref;
+    PythonOfInt = python::of_int(value: i64) -> i64;
+    PythonOfFloat = python::of_float(value: f64) -> i64;
+    PythonOfText = python::of_text(value: Text, is_number: i64) -> i64;
+    PythonOfBytes = python::of_bytes(value: List, can_change: i64) -> i64;
+    PythonFill = python::fill_bytes(value: i64, bytes: List);
+    PythonHand = python::hand(value: Ref) -> i64;
+    PythonNote = python::note(error: Exception, place: i64) -> i64;
+    PythonDo = python::act(what: i64, value: i64, first: i64, second: i64) -> i64;
+
     MapNew = maps::new(shape: usize, count: i64) -> Ref;
     MapFindInt = maps::find_int(map: Ref, key: i64) -> i64;
     MapFindRaw = maps::find_raw(map: Ref, key: i64) -> i64;

@@ -234,7 +234,7 @@ impl Tree<'_> {
     }
 
     /// The text at the start of a class or a function.
-    fn written_doc(&self, name: Name) -> Option<String> {
+    pub fn written_doc(&self, name: Name) -> Option<String> {
         let doc = self.docs.iter().find(|doc| doc.0 == name)?;
         Some(without_margin(&self.texts[doc.1 as usize]))
     }

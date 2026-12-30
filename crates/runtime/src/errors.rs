@@ -21,7 +21,7 @@ use typhon_abi::{Failure, Layout, Type};
 /// An exception that is an object. Compiled code only passes objects of exception classes for it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct Exception(Ref);
+pub struct Exception(pub(crate) Ref);
 
 /// The shape of an exception. Compiled code only passes shapes of exception classes for it.
 #[derive(Clone, Copy)]
@@ -74,9 +74,13 @@ pub struct Errors {
 }
 
 /// An exception in a traceback.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Told {
+    /// Its address, or 0 if it isn't an object.
+    pub error: usize,
     pub kind: String,
+    /// Its arguments like in its `repr`, or `None` if they are only the message.
+    pub args: Option<String>,
     pub message: String,
     /// More lines for below the message.
     pub notes: String,
@@ -630,7 +634,10 @@ fn chain(cx: &mut Context, last: Exception, ends: bool, seen: &mut Vec<Exception
             false => (None, message_of(cx, error)),
         };
         let notes = notes_of(cx, error);
-        told.push(Told { kind, message, notes, places, is_cause, status, inner: vec![] });
+        let args = start.args.get();
+        let args = if args.object().is_none() { None } else { Some(args.str().into()) };
+        let address = error.0.address();
+        told.push(Told { error: address, kind, args, message, notes, places, is_cause, status, inner: vec![] });
         let inner = group.map_or(vec![], |place| error.inner(cx, place));
         seen.extend(&inner);
         groups.push(inner);
@@ -675,6 +682,9 @@ fn status_of(exit: &Start) -> (Option<u8>, String) {
 /// The message, with what may have been meant instead of an attribute that isn't there.
 fn message_of(cx: &mut Context, error: Exception) -> String {
     let text: String = error.start().text.get().str().into();
+    if cx.host.is_some() {
+        return text;
+    }
     let is_it = |near: &&(usize, Box<str>, Box<str>)| near.0 == error.0.address() && *near.1 == *text;
     if let Some((.., near)) = cx.errors().near.iter().find(is_it) {
         return text + near;

@@ -636,6 +636,21 @@ routines! {
     SystemAsk(Int, Text, Int, Int, Int) -> Object Acts;
     SystemLog(Int, Int, Int, Text) -> Int Acts;
 
+    // For a module inside of CPython, see `library/python.py`. An int stands for an object there.
+    PythonToInt(Int) -> Int Fails;
+    PythonToFloat(Int) -> Float Fails;
+    PythonToText(Int) -> Text Fails;
+    PythonToBytes(Int) -> Object Fails;
+    PythonOfInt(Int) -> Int Fails;
+    PythonOfFloat(Float) -> Int Fails;
+    PythonOfText(Text, Int) -> Int Fails;
+    PythonOfBytes(Object, Int) -> Int Fails;
+    PythonFill(Int, Object) -> Nothing Fails;
+    /// Takes the object over.
+    PythonHand(Object) -> Int Acts;
+    PythonNote(Object, Int) -> Int Acts;
+    PythonDo(Int, Int, Int, Int) -> Int Fails;
+
     // Exceptions. An exception is pending from where it is raised to where it is caught.
     /// Raises the exception for the failure with this number, unless something else went wrong just
     /// before. The text replaces the usual message.
@@ -757,6 +772,9 @@ impl Routine {
             | OsTerminal | OsChange | OsMove | OsNames | OsDetail | OsLink | OsAccess | OsCopy | OsTimes | OsStat
             | OsOwner => Raises::Several(&["OSError", "ValueError"]),
             OsStatOpen => Raises::One("OSError"),
+            PythonToInt => Raises::Several(&["TypeError", "OverflowError"]),
+            PythonToFloat | PythonToText | PythonToBytes | PythonOfInt | PythonOfFloat | PythonOfText
+            | PythonOfBytes | PythonFill | PythonDo => Raises::Several(&["TypeError", "ValueError"]),
             _ => Raises::Nothing,
         }
     }

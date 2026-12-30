@@ -42,9 +42,11 @@ impl Parser<'_> {
         }
     }
 
-    /// The last statement of the program.
+    /// The last statement of the program. A module for Python doesn't end there.
     pub(super) fn at_exit(&mut self) {
-        if let Some(run) = self.hidden_function("atexit", "_run_exitfuncs") {
+        if !self.source.is_for_python()
+            && let Some(run) = self.hidden_function("atexit", "_run_exitfuncs")
+        {
             self.tree.at_exit = Some(self.next_stmt());
             self.call_hidden(run);
         }

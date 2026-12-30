@@ -120,6 +120,7 @@ These numbers are geometric means, and they hide the worst cases: `documents` ne
 - [Installing](docs/install.md)
 - [Python in Typhon](docs/language.md): what works, and where it differs
 - [The design](docs/spec.md), and the [roadmap](docs/roadmap.md)
+- [Wheels](docs/wheels.md): compiled code in Python programs
 - [Speed](docs/performance.md), measured against CPython and Rust
 - [Testing](docs/testing.md), and [contributing](CONTRIBUTING.md)
 - `typhon why` without a file prints all rules on one page, for people and AI models

@@ -63,7 +63,7 @@ const POSIX: &str = concat!(include_str!("library/posix.py"), include_str!("libr
 const POSIX: &str = concat!(include_str!("library/posix.py"), include_str!("library/posix/linux.py"));
 
 /// What Python brings along and is easiest to say in Python. A program only gets what it uses.
-const LIBRARY: [(&str, &str); 196] = [
+const LIBRARY: [(&str, &str); 197] = [
     ("builtins", include_str!("library/builtins.py")),
     ("io", include_str!("library/io.py")),
     // Nobody can import this one.
@@ -127,6 +127,7 @@ const LIBRARY: [(&str, &str); 196] = [
     ("builtins.typing", include_str!("library/typing.py")),
     ("configparser", include_str!("library/configparser.py")),
     ("dataclasses", include_str!("library/dataclasses.py")),
+    ("builtins.python", include_str!("library/python.py")),
     ("bz2", include_str!("library/bz2.py")),
     ("calendar", include_str!("library/calendar.py")),
     ("colorsys", include_str!("library/colorsys.py")),
@@ -430,6 +431,8 @@ pub struct Source {
     added: Vec<String>,
     /// Whether a value that can be `None` may be used without a test.
     presumes: bool,
+    /// Whether the file that is run stands between the others and CPython.
+    is_for_python: bool,
     /// For each completed file: the parts that are the same as in what the user wrote.
     common: OnceLock<Vec<Vec<Common>>>,
 }
@@ -474,6 +477,7 @@ impl Clone for Source {
             folders: self.folders.clone(),
             added: self.added.clone(),
             presumes: self.presumes,
+            is_for_python: self.is_for_python,
             common: self.common.clone(),
         }
     }
@@ -488,6 +492,7 @@ impl Source {
             && self.also == other.also
             && self.wanted == other.wanted
             && self.presumes == other.presumes
+            && self.is_for_python == other.is_for_python
             && self.examples == other.examples
             && self.all_examples == other.all_examples
             && self.inserted == other.inserted
@@ -542,6 +547,7 @@ impl Source {
             folders: vec![],
             added: vec![],
             presumes: false,
+            is_for_python: false,
             common: OnceLock::new(),
         };
         let text = text.into();
@@ -739,6 +745,16 @@ impl Source {
     /// Python's own exception. This is for programs whose types nobody wrote down.
     pub fn presume(&mut self) {
         self.presumes = true;
+    }
+
+    /// Makes the file that is run the only way into the others, for CPython. It can use what the
+    /// library has for that.
+    pub fn lets_python_in(&mut self) {
+        self.is_for_python = true;
+    }
+
+    pub fn is_for_python(&self) -> bool {
+        self.is_for_python
     }
 
     /// Whether this is so at a place. Examples only show what happens, so they need no tests.

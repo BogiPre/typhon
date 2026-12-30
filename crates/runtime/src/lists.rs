@@ -500,6 +500,35 @@ pub fn with_room(cx: &mut Context, shape: usize, room: usize) -> Option<List> {
     None
 }
 
+/// A `bytes` or a `bytearray` for memory that belongs to somebody else, until [`give_up`].
+///
+/// # Safety
+/// So many bytes have to be there until then.
+pub unsafe fn borrow(cx: &mut Context, shape: usize, bytes: *mut u8, length: usize) -> Ref {
+    assert!(bytes::is_it(&cx.shapes()[shape].layout), "this is the shape of something else");
+    let new = with_room(cx, shape, 0).expect("it needs no room");
+    // Without any room, nobody gives the memory back.
+    new.start().set(bytes, length, 0);
+    new.0
+}
+
+/// Ends that. If something still uses the object, it gets a copy, and this returns `true`.
+pub fn give_up(cx: &mut Context, object: Ref) -> bool {
+    let (list, is_used) = (List(object), object.owners() > 1);
+    let (from, length) = (list.start().items(), list.start().length());
+    list.start().set(null_mut(), 0, 0);
+    if is_used && list.start().reserve(cx, 1, length) {
+        // SAFETY: the memory is new, and what it gets was promised for so long.
+        unsafe {
+            list.start().items().copy_from_nonoverlapping(from, length);
+            list.start().set_length(length);
+        }
+    }
+    lose(cx, object);
+    empty(cx);
+    is_used
+}
+
 /// The same with this many items that are all zeros, for a caller that still has to write them.
 pub fn with_length(cx: &mut Context, shape: usize, length: usize) -> Option<List> {
     let new = with_room(cx, shape, length)?;

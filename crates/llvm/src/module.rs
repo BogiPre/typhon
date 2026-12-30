@@ -3,8 +3,9 @@
 
 use crate::function::{Translator, Version, doubts, taken};
 use crate::known::Lists;
+use crate::python::{Library, wrap};
 use std::collections::HashMap;
-use std::fmt::Write;
+use std::fmt::{Display, Write};
 use typhon_base::{Source, Span};
 use typhon_check::Locals;
 use typhon_ir::facts::{Body, facts};
@@ -52,7 +53,7 @@ number:
 /// The personality function handles exceptions in C. It never runs here, because the runtime reads
 /// the tables itself. See `places.rs` of the runtime.
 const START: &str = "\
-@typhon_context = external global i8
+@typhon_context = external hidden global i8
 
 declare void @typhon_start(ptr, ptr, i64)
 declare void @typhon_start_without_objects(ptr)
@@ -76,14 +77,17 @@ declare double @llvm.floor.f64(double)
 declare double @llvm.sqrt.f64(double)
 declare i64 @llvm.vector.reduce.or.v2i64(<2 x i64>)
 
+@MAINdefine internal void @start() #0 {
+@HOOKS  call fastcc void @MODULE()
+  ret void
+}
+
+";
+
+const MAIN: &str = "\
 define i32 @main() {
   call void @START
   ret i32 0
-}
-
-define internal void @start() #0 {
-@HOOKS  call fastcc void @MODULE()
-  ret void
 }
 
 ";
@@ -100,7 +104,8 @@ attributes #0 = { \"frame-pointer\"=\"all\" }
 
 const FIRST_NOTE: usize = 5;
 
-pub fn text(program: &typhon_lower::Program, source: &Source) -> String {
+/// The program as a whole, or as a library for Python.
+pub fn text(program: &typhon_lower::Program, source: &Source, library: Option<&Library>) -> String {
     let mut locals = Locals::new(&program.tree.symbols);
     let mut functions = String::new();
     let hooked: Vec<u32> = program.hooks.iter().map(|hooked| hooked.function).collect();
@@ -149,11 +154,15 @@ pub fn text(program: &typhon_lower::Program, source: &Source) -> String {
         copy.run(&mut functions);
     }
     let layouts = program.packed_layouts();
-    let start = match layouts.len() {
-        0 => String::from("@typhon_start_without_objects(ptr @start)"),
-        size => format!("@typhon_start(ptr @start, ptr {}, i64 {size})", constants.bytes(&layouts)),
+    let main = match (library, layouts.len()) {
+        (Some(library), _) => wrap(library, program, source, &outlook, &layouts, &mut constants),
+        (None, 0) => MAIN.replace("@START", "@typhon_start_without_objects(ptr @start)"),
+        (None, size) => {
+            let start = format!("@typhon_start(ptr @start, ptr {}, i64 {size})", constants.bytes(&layouts));
+            MAIN.replace("@START", &start)
+        }
     };
-    let mut out = START.replace("@MODULE", &format!("@f{}", program.module())).replace("@START", &start);
+    let mut out = START.replace("@MODULE", &format!("@f{}", program.module())).replace("@MAIN", &main);
     out = out.replace("@HOOKS", &hooks(program, &outlook, &mut functions));
     if doubts() {
         out += DOUBTS;
@@ -223,7 +232,7 @@ fn hooks(program: &typhon_lower::Program, outlook: &Outlook, functions: &mut Str
             "define internal i64 @h{number}(ptr %a, ptr %b) #0 {{\n{}  %answer = call fastcc {returns} \
              @f{number}({args})\n  %result = {result}\n  ret i64 %result\n}}\n\n",
             if outlook.looks[number as usize] {
-                careful_hook(number, returns, &signature.params, result)
+                careful(number, returns, "ptr", &["%a", "%b"][..signature.params.len()], result)
             } else {
                 String::new()
             },
@@ -236,15 +245,15 @@ fn hooks(program: &typhon_lower::Program, outlook: &Outlook, functions: &mut Str
 }
 
 /// The start of such a function if it can't run in its fast version while objects have large
-/// numbers.
-fn careful_hook(number: u32, returns: &str, params: &[Type], result: &str) -> String {
+/// numbers. All of its arguments have the same type.
+pub fn careful(number: u32, returns: &str, ty: &str, args: &[impl Display], result: &str) -> String {
     let result = result.replace("%answer", "%other");
     let mut code = format!(
         "  %large = load i64, ptr getelementptr (i8, ptr @typhon_context, i64 {LARGE})\n  \
          %none = icmp eq i64 %large, 0\n  br i1 %none, label %fast, label %wide\nwide:\n"
     );
-    for (index, param) in ["%a", "%b"].iter().take(params.len()).enumerate() {
-        let _ = writeln!(code, "  store ptr {param}, ptr {}", taken(index));
+    for (index, arg) in args.iter().enumerate() {
+        let _ = writeln!(code, "  store {ty} {arg}, ptr {}", taken(index));
     }
     code + &format!(
         "  %other = call fastcc {returns} @w{number}(i64 {})\n  %found = {result}\n  ret i64 %found\nfast:\n",
@@ -295,6 +304,11 @@ enum Note {
 }
 
 impl Constants<'_> {
+    /// Whether this is only a part of a process, on a stack that isn't its own.
+    pub fn is_library(&self) -> bool {
+        self.source.is_for_python()
+    }
+
     /// The number of a note that tells LLVM not to unroll a loop.
     pub fn loop_note(&mut self, function: u32, header: Block) -> usize {
         self.note(Note::Loop(function, header.0))

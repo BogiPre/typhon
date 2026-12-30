@@ -8,6 +8,7 @@ use crate::hooks::Hooks;
 use crate::json::Unfinished;
 use crate::large::Larges;
 use crate::objects::{self, Objects, Ref};
+use crate::places::Text as Place;
 use crate::text::{Outer, Text, Texts};
 use crate::word::{self, Word};
 use crate::{exports, os, patterns, text};
@@ -90,7 +91,19 @@ pub struct Context {
     /// consists of bytes, or [`UNKNOWN`]. Raw bytes are written before the text after it.
     settled: usize,
     pub(crate) interactive: bool,
+    /// Whoever this program runs inside of, if it isn't alone in its process.
+    pub(crate) host: Option<&'static Host>,
     buffer: [u8; BUFFER + SPARE],
+}
+
+/// What another program does for this one, which calls it like a library.
+pub(crate) struct Host {
+    pub write: fn(&mut Context, &[u8]),
+    /// The arguments of the whole process.
+    pub arguments: fn() -> Vec<Vec<u8>>,
+    /// Goes on in the other program after a failure that this one can't handle. It gets the
+    /// exceptions that led to it, and the places on the stack, from the inside out.
+    pub stop: fn(&mut Context, Failure, Option<String>, Vec<Told>, &[*const Place]) -> !,
 }
 
 /// The offset of `failed` in the context.
@@ -175,6 +188,7 @@ impl Context {
             seed: 0,
             settled: 0,
             interactive: false,
+            host: None,
             buffer: [0; BUFFER + SPARE],
         }
     }
@@ -395,6 +409,11 @@ impl Context {
         self.texts.as_ref().is_some_and(|texts| !texts.outer.is_empty())
     }
 
+    /// Whether something was printed that is still here.
+    pub(crate) fn has_output(&self) -> bool {
+        self.size > 0
+    }
+
     /// A terminal gets each line at once. Files and pipes get larger pieces.
     #[inline(always)]
     fn written(&mut self, start: usize) {
@@ -572,6 +591,11 @@ impl Context {
             kept.extend(&self.buffer[..self.size]);
             (self.size, self.settled) = (0, 0);
             return;
+        }
+        if let Some(host) = self.host {
+            let output = self.buffer[..self.size].to_vec();
+            (self.size, self.settled) = (0, 0);
+            return (host.write)(self, &output);
         }
         if !os::write_all(1, &self.buffer[..self.size]) {
             // The reader has closed the pipe, for example after `| head`.

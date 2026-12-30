@@ -75,6 +75,8 @@ mod pickling;
 #[allow(unsafe_code)]
 mod places;
 mod pretty;
+#[allow(unsafe_code)]
+mod python;
 mod records;
 #[allow(unsafe_code)]
 mod room;

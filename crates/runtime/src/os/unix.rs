@@ -667,6 +667,16 @@ pub fn set_variable(name: &CStr, value: Option<&CStr>) {
 }
 
 /// Whether the environment has this variable.
+/// The address of something that the process has under this name, or 0.
+pub fn symbol(name: &CStr) -> usize {
+    unsafe extern "C" {
+        fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    let everywhere = if cfg!(target_vendor = "apple") { -2isize } else { 0 };
+    // SAFETY: this number stands for all libraries.
+    unsafe { dlsym(everywhere as *mut c_void, name.as_ptr()) as usize }
+}
+
 pub fn has_variable(name: &CStr) -> bool {
     !getenv(name.into()).is_null()
 }

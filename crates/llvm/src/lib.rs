@@ -14,6 +14,7 @@ mod known;
 mod late;
 mod module;
 mod parts;
+mod python;
 mod sums;
 mod text;
 mod trial;
@@ -24,6 +25,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use typhon_base::Source;
 
+pub use python::{Export, Library, shared_name};
+
 /// The runtime, compiled by `build.rs`.
 const RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.o"));
 
@@ -33,20 +36,63 @@ const OLDEST_OF_APPLE: u32 = 17;
 
 /// The program as LLVM's text.
 pub fn text(program: &typhon_lower::Program, source: &Source) -> String {
-    module::text(program, source)
+    module::text(program, source, None)
 }
 
 /// Compiles the program to `output`. If that fails, the error says why.
 pub fn build(program: &typhon_lower::Program, source: &Source, output: &Path) -> Result<(), String> {
-    let text = text(program, source);
+    link(&text(program, source), output, &[])
+}
+
+/// Compiles the program to a file that Python imports. If there are several modules, each of them
+/// needs one from [`build_further`] too.
+pub fn build_library(
+    program: &typhon_lower::Program,
+    source: &Source,
+    library: &Library,
+    output: &Path,
+) -> Result<(), String> {
+    let name = match library.modules {
+        [alone] => alone.clone(),
+        several => shared_name(several),
+    };
+    let text = module::text(program, source, Some(library));
+    let list = output.with_extension(format!("{}.map", std::process::id()));
+    let entry = python::entry_of(&name);
+    // Nobody else can use anything of it.
+    let written = std::fs::write(&list, format!("{{ global: {entry}; local: *; }};"));
+    let result = written.map_err(|problem| format!("can't write next to `{}`: {problem}", output.display()));
+    let result = result.and_then(|()| match cfg!(target_os = "macos") {
+        true => link(&text, output, &[SHARED, &[&format!("-Wl,-exported_symbol,_{entry}")]].concat()),
+        false => link(&text, output, &[SHARED, &[&format!("-Wl,--version-script={}", list.display())]].concat()),
+    });
+    let _ = std::fs::remove_file(&list);
+    result
+}
+
+/// Compiles the file for a module whose code is in the one from [`build_library`].
+pub fn build_further(module: &str, modules: &[String], output: &Path) -> Result<(), String> {
+    let missing: &[&str] = if cfg!(target_os = "macos") { &["-Wl,-undefined,dynamic_lookup"] } else { &["-s"] };
+    let args = SHARED.iter().chain(missing).map(OsStr::new).chain([OsStr::new("-o"), output.as_os_str()]);
+    clang(&python::further(module, modules), args).map(|_| ())
+}
+
+/// What makes a file that others load. It works on all versions of macOS that Python supports.
+const SHARED: &[&str] = match cfg!(target_os = "macos") {
+    // Other than a library, a bundle doesn't say where it was made.
+    true => &["-bundle", "-fPIC", "-mmacosx-version-min=11.0"],
+    false => &["-shared", "-fPIC"],
+};
+
+fn link(text: &str, output: &Path, more: &[&str]) -> Result<(), String> {
     let runtime = output.with_extension(format!("{}.o", std::process::id()));
     let written = std::fs::write(&runtime, RUNTIME);
     let result = written.map_err(|problem| format!("can't write next to `{}`: {problem}", output.display()));
     let strip = if cfg!(target_os = "macos") { ["-Wl,-dead_strip", "-Wl,-x"] } else { ["-Wl,--gc-sections", "-s"] };
     let libraries: &[&str] = if cfg!(target_os = "linux") { &["-lgcc_s", "-lm"] } else { &[] };
     let (output, object) = (output.as_os_str(), runtime.as_os_str());
-    let args = strip.iter().map(OsStr::new).chain([OsStr::new("-o"), output, object]);
-    let result = result.and_then(|()| clang(&text, args.chain(libraries.iter().map(OsStr::new))));
+    let args = strip.iter().chain(more).map(OsStr::new).chain([OsStr::new("-o"), output, object]);
+    let result = result.and_then(|()| clang(text, args.chain(libraries.iter().map(OsStr::new))));
     let _ = std::fs::remove_file(&runtime);
     result.map(|_| ())
 }

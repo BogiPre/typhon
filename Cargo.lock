@@ -6,6 +6,7 @@ version = 4
 name = "typhon"
 version = "0.1.1"
 dependencies = [
+ "typhon-abi",
  "typhon-base",
  "typhon-check",
  "typhon-insight",

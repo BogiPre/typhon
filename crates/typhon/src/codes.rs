@@ -158,6 +158,13 @@ pub const CODES: &[Code] = &[
         wrong: "print(eval(\"6 * 7\"))\n",
         right: "print(6 * 7)\n",
     },
+    Code {
+        code: "E0902",
+        title: "Python can't get this from a compiled module",
+        why: "With `--extension` and `--wheel`, Python calls compiled code. Numbers, texts, bytes, lists and the like, and objects of your own classes go from one to the other. Functions, iterators, type parameters and `Any` don't.",
+        wrong: "from collections.abc import Callable\n\n\ndef twice(action: Callable[[int], int], value: int) -> int:\n    return action(action(value))\n",
+        right: "from collections.abc import Callable\n\n\ndef _twice(action: Callable[[int], int], value: int) -> int:\n    return action(action(value))\n\n\ndef add_two(value: int) -> int:\n    return _twice(lambda n: n + 1, value)\n",
+    },
 ];
 
 pub fn find(code: &str) -> Option<&'static Code> {
@@ -175,7 +182,10 @@ mod tests {
             let problems = |text: &str| {
                 let source = Source::new(code.code, text.to_string());
                 let strict = ["E0401", "E0403", "E0404"].contains(&code.code);
-                let problems = crate::front(&source, strict, false, |_| ()).err().unwrap_or_default();
+                let problems = match code.code {
+                    "E0902" => crate::extension::problems(text),
+                    _ => crate::front(&source, strict, false, |_| ()).err().unwrap_or_default(),
+                };
                 let mut codes: Vec<_> = problems.iter().map(|p| p.code).collect();
                 codes.dedup();
                 codes

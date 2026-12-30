@@ -23,6 +23,12 @@ Options for `build`:
   -o <file>    Where to put the program
   --strict     The same as for `check`
   --emit ir    Print the compiler's internal form instead, or the machine code with `asm`
+  --extension  Compile a file or a package for `import` in CPython 3.15 and later
+  --except <module>
+               Leave this one as it is
+  --wheel      Pack the project in this folder for uv and pip: once compiled, and once for all other platforms
+  --editable   The same, but with nothing except a link to the source
+  --sdist      Pack only the source
 
 Questions for `why`:
   app.py       What is slow or checked inside of loops
@@ -48,6 +54,19 @@ pub enum Command {
         output: Option<String>,
         emit: Emit,
         strict: bool,
+    },
+    /// Compiled modules for Python: a file or a folder, where to put them, and which ones stay as
+    /// they are.
+    Extension {
+        path: String,
+        output: Option<String>,
+        except: Vec<String>,
+    },
+    /// The project in a folder as a file for package managers: `wheel`, `editable` or `sdist`.
+    Wheel {
+        kind: &'static str,
+        folder: String,
+        output: Option<String>,
     },
     Check {
         paths: Vec<String>,
@@ -79,6 +98,9 @@ pub enum Change {
     Made,
 }
 
+/// What `typhon build` can make instead of a program.
+const KINDS: [&str; 4] = ["--extension", "--wheel", "--editable", "--sdist"];
+
 /// Reads the command line without the name of `typhon` itself. An error says what is wrong with it.
 pub fn read(args: Vec<String>) -> Result<Command, String> {
     let mut args = args.into_iter();
@@ -94,8 +116,12 @@ pub fn read(args: Vec<String>) -> Result<Command, String> {
             None => Err("`typhon run` needs a file, for example `typhon run main.py`".into()),
         };
     }
+    let kind =
+        KINDS.into_iter().filter(|_| command == "build").find(|kind| args.as_slice().iter().any(|arg| arg == kind));
     let options: &[&str] = match &command[..] {
         "version" | "--version" | "-V" => return Ok(Command::Version),
+        "build" if kind == Some("--extension") => &["-o", "--except"],
+        "build" if kind.is_some() => &["-o"],
         "build" => &["-o", "--strict", "--emit"],
         "check" => &["--fix", "--diff", "--strict", "--json"],
         "why" => &["--json"],
@@ -107,14 +133,20 @@ pub fn read(args: Vec<String>) -> Result<Command, String> {
         other => return Err(format!("there is no command `{other}`; `typhon help` lists them")),
     };
     let (mut others, mut given) = (vec![], vec![]);
-    let (mut output, mut emit) = (None, Emit::Program);
+    let (mut output, mut emit, mut except) = (None, Emit::Program, vec![]);
     while let Some(arg) = args.next() {
         match &arg[..] {
+            option if Some(option) == kind => {}
             help if is_help(help) => return Ok(Command::Help),
             option if option.starts_with('-') && !options.contains(&option) => {
-                return Err(format!("`typhon {command}` has no `{option}`; `typhon help` lists what there is"));
+                let what: Vec<&str> = [&command[..]].into_iter().chain(kind).collect();
+                return Err(format!(
+                    "`typhon {}` has no `{option}`; `typhon help` lists what there is",
+                    what.join(" ")
+                ));
             }
             "-o" => output = Some(args.next().ok_or("`-o` needs the name of a file")?),
+            "--except" => except.push(args.next().ok_or("`--except` needs the name of a module")?),
             "--emit" => {
                 emit = match args.next().as_deref() {
                     Some("ir") => Emit::Ir,
@@ -129,6 +161,10 @@ pub fn read(args: Vec<String>) -> Result<Command, String> {
     let has = |option: &str| given.iter().any(|given| given == option);
     let (strict, json) = (has("--strict"), has("--json"));
     match (&command[..], others.len()) {
+        ("build", 0 | 1) if let Some(kind) = kind.filter(|&kind| kind != "--extension") => {
+            Ok(Command::Wheel { kind: &kind[2..], folder: others.pop().unwrap_or(".".into()), output })
+        }
+        ("build", 1) if kind.is_some() => Ok(Command::Extension { path: others.remove(0), output, except }),
         ("build", 1) => Ok(Command::Build { path: others.remove(0), output, emit, strict }),
         ("build", 0) => Err("`typhon build` needs a file, for example `typhon build main.py`".into()),
         ("check", 0) => Err("`typhon check` needs a file or a folder, for example `typhon check app/`".into()),
@@ -172,6 +208,12 @@ mod tests {
         assert_eq!(found("build -o a a.py"), Ok(build("a", Emit::Program)));
         assert_eq!(found("build a.py --emit asm"), Ok(build("", Emit::Assembly)));
         assert_eq!(found("why"), Ok(Command::Why { question: None, json: false }));
+        let except = vec!["a.b".into()];
+        let extension = Command::Extension { path: "a".into(), output: Some("b".into()), except };
+        assert_eq!(found("build --except a.b a -o b --extension"), Ok(extension));
+        let wheel = |kind, folder: &str| Command::Wheel { kind, folder: folder.into(), output: None };
+        assert_eq!(found("build --wheel"), Ok(wheel("wheel", ".")));
+        assert_eq!(found("build a --sdist"), Ok(wheel("sdist", "a")));
         assert_eq!(found("update"), Ok(Command::Update(None)));
         assert_eq!(found("update 0.1.1"), Ok(Command::Update(Some("0.1.1".into()))));
     }
@@ -189,9 +231,16 @@ mod tests {
         {
             assert!(found(line).is_err(), "{line}");
         }
-        for line in ["check --fast a.py", "why --strict a.py", "why a.py b.py", "a.py", "test"] {
+        for line in ["check --fast a.py", "check --wheel", "why --strict a.py", "why a.py b.py", "a.py", "test"] {
             assert!(found(line).is_err(), "{line}");
         }
+        for line in
+            ["build --extension", "build --except a a.py", "build --extension --except", "build --wheel --sdist"]
+        {
+            assert!(found(line).is_err(), "{line}");
+        }
+        let problem = "`typhon build --wheel` has no `--strict`; `typhon help` lists what there is";
+        assert_eq!(found("build --wheel --strict a"), Err(problem.into()));
         for line in ["update --version 0.1.1", "update 0.1.0 0.1.1"] {
             assert!(found(line).is_err(), "{line}");
         }

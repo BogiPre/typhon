@@ -303,6 +303,17 @@ fn plain_classes(tree: &Tree, checked: &Checked) -> Vec<bool> {
     };
     let mut plain: Vec<bool> = known.classes.iter().map(starts_plain).collect();
     (0..plain.len()).filter(|&class| known.weak.has(class as u32)).for_each(|class| plain[class] = false);
+    // Python has to see the same object each time, and those functions pass them on.
+    if !tree.offers.is_empty() {
+        let passes = |at: &usize| tree.functions[*at].file as usize == Source::MAIN;
+        for signature in (0..tree.functions.len()).filter(passes).map(|at| &checked.signatures[at]) {
+            for ty in signature.params.iter().copied().chain(signature.returns) {
+                if let Ty::Class(class) = ty {
+                    plain[class as usize] = false;
+                }
+            }
+        }
+    }
     // Whoever asks one of these for an item changes it.
     known.gives_items.keys().for_each(|&class| plain[class as usize] = false);
     for (at, stmt) in tree.stmts.iter().enumerate() {

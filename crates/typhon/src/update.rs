@@ -42,8 +42,10 @@ fn obstacle(program: &Path) -> Option<&'static str> {
     // Cargo has the first file next to what it builds, and the second one above what it installs.
     let is_built = folder.join(".cargo-lock").exists()
         || fs::read_to_string(folder.with_file_name(".crates.toml")).is_ok_and(|list| list.contains("\n\"typhon "));
+    // `uv` and `pip` put it into an environment, which has this file.
     let is_packaged = ["/usr/bin", "/nix/store"].iter().any(|place| program.starts_with(place))
-        || program.iter().any(|part| part == "Cellar");
+        || program.iter().any(|part| part == "Cellar")
+        || folder.with_file_name("pyvenv.cfg").exists();
     if is_built {
         Some("was built with `cargo`, so get the newest source and build it again")
     } else if is_packaged {

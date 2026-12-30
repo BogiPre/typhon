@@ -1,0 +1,201 @@
+error[E0902]: Python can't use `first` of a compiled module
+   --> uncrossable.py:94:5
+    |
+ 94 | def first[T](items: list[T]) -> T:
+    |     ^^^^^ it has type parameters
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `opened` of a compiled module
+   --> uncrossable.py:71:5
+    |
+ 71 | def opened() -> Iterator[int]:
+    |     ^^^^^^ it is for `with`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `__eq__` of a compiled module
+   --> uncrossable.py:52:9
+    |
+ 52 |     def __eq__(self, other: object) -> bool:
+    |         ^^^^^^ it doesn't ask with `isinstance` what the other one is
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `view` of a compiled module
+   --> uncrossable.py:90:15
+    |
+ 90 | def view() -> memoryview:
+    |               ^^^^^^^^^^ this is a `memoryview`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `Counter` of a compiled module
+   --> uncrossable.py:17:24
+    |
+ 17 |     def __init__(self, action: Callable[[], int]) -> None:
+    |                        ^^^^^^ this is a `Callable[[], int]`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `action` of a compiled module
+   --> uncrossable.py:18:14
+    |
+ 18 |         self.action = action
+    |              ^^^^^^ this is a `Callable[[], int]`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `each` of a compiled module
+   --> uncrossable.py:23:23
+    |
+ 23 |     def each(self) -> Iterator[int]:
+    |                       ^^^^^^^^^^^^^ this is an `Iterator[int]`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `total` of a compiled module
+   --> uncrossable.py:15:5
+    |
+ 15 |     total = 0
+    |     ^^^^^ this attribute of a class changes
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `actions` of a compiled module
+   --> uncrossable.py:33:5
+    |
+ 33 |     actions: ClassVar[list[Callable[[int], int]]] = []
+    |     ^^^^^^^ this is a `list[Callable[[int], int]]`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `Kind` of a compiled module
+   --> uncrossable.py:35:11
+    |
+ 35 |     class Kind(Enum):
+    |           ^^^^ only an ordinary class can be inside of another one
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `Box` of a compiled module
+   --> uncrossable.py:38:11
+    |
+ 38 |     class Box[T]:
+    |           ^^^ only an ordinary class can be inside of another one
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `actions` of a compiled module
+    --> uncrossable.py:126:1
+     |
+ 126 | actions: list[Callable[[int], int]] = []
+     | ^^^^^^^ this is a `list[Callable[[int], int]]`
+     |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `Single` of a compiled module
+   --> uncrossable.py:47:9
+    |
+ 47 |     def __new__(cls) -> Self:
+    |         ^^^^^^^ it makes the objects by itself
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `Unused` of a compiled module
+   --> uncrossable.py:62:7
+    |
+ 62 | class Unused[T]:
+    |       ^^^^^^ Python can't have objects of this class
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `unused` of a compiled module
+   --> uncrossable.py:66:5
+    |
+ 66 | def unused[T](item: T) -> T:
+    |     ^^^^^^ it has type parameters
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `call` of a compiled module
+   --> uncrossable.py:75:10
+    |
+ 75 | def call(action: Callable[[int], int]) -> int:
+    |          ^^^^^^ this is a `Callable[[int], int]`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `some` of a compiled module
+   --> uncrossable.py:79:15
+    |
+ 79 | def some() -> Any:
+    |               ^^^ this is an `Any`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `nested` of a compiled module
+   --> uncrossable.py:86:12
+    |
+ 86 | def nested(value: Nested) -> None:
+    |            ^^^^^ this is a `Nested`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `later` of a compiled module
+   --> uncrossable.py:98:11
+    |
+ 98 | async def later() -> int:
+    |           ^^^^^ it is asynchronous
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `configure` of a compiled module
+    --> uncrossable.py:102:15
+     |
+ 102 | def configure(settings: Settings) -> None:
+     |               ^^^^^^^^ this is a `Settings`
+     |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `twice` of a compiled module
+    --> uncrossable.py:107:5
+     |
+ 107 | def twice(value: int) -> int: ...
+     |     ^^^^^ it has overloads
+     |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `lists` of a compiled module
+    --> uncrossable.py:114:11
+     |
+ 114 | def lists(value: list[int] | list[str]) -> None:
+     |           ^^^^^ this is a `list[int] | list[str]`
+     |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `many` of a compiled module
+    --> uncrossable.py:118:10
+     |
+ 118 | def many(a: str = str(1), b: str = str(2), c: str = str(3), d: str = str(4), e: str = str(5)) -> None:
+     |          ^ more than 4 defaults are no constants
+     |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `signal` of a compiled module
+  --> uncrossable.py:3:8
+   |
+ 3 | import signal
+   |        ^^^^^^ it would take over what belongs to all of Python
+   |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+error[E0902]: Python can't use `retry` of a compiled module
+   --> uncrossable.py:59:14
+    |
+ 59 |         self.retry = retry
+    |              ^^^^^ this is a `Callable[[], int]`
+    |
+help: a name that starts with `_` is only for the program, and a module that `--except` names stays as it is
+
+25 errors in uncrossable.py

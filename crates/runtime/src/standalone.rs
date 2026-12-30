@@ -42,6 +42,11 @@ pub struct Site {
 #[unsafe(export_name = "typhon_context")]
 static mut CONTEXT: Context = Context::new();
 
+/// The address of the context, which is only for code of the only thread.
+pub fn context() -> *mut Context {
+    &raw mut CONTEXT
+}
+
 /// Runs a program on a separate stack.
 ///
 /// # Safety
@@ -135,6 +140,19 @@ unsafe fn stop_at(known: Option<Failure>, entries: Entries, message: *const Text
     let mut all: Vec<Raised<*const Text>> = vec![];
     let told = cx.tell();
     let is_held = cx.held > 0 && failure.exception().is_some();
+    if let Some(host) = cx.host {
+        let mut places = vec![];
+        // SAFETY: the caller promises this.
+        unsafe {
+            entries.each(&mut |entry| places.push(entry));
+            on_the_stack(&mut |entry| places.push(entry));
+        }
+        let message = if message.is_null() { detail } else { Some(text(message)) };
+        match is_held {
+            true => (host.stop)(cx, Failure::NotYet, Some(HELD.into()), told, &places),
+            false => (host.stop)(cx, failure, message, told, &places),
+        }
+    }
     if let Some(Told { status: Some(status), message, .. }) =
         told.last().filter(|_| matches!(failure, Failure::Raised | Failure::Passed) && !is_held)
     {

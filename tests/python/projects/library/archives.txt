@@ -1,0 +1,218 @@
+my_kit-1.0rc1-py3-none-any.whl
+== my_kit/__init__.py
+"""Numbers and words."""
+
+from my_kit.numbers import double
+
+__all__ = ["double"]
+== my_kit/inner/__init__.py
+OFFSET = 1
+== my_kit/numbers.py
+"""Compiled code."""
+
+from my_kit.inner import OFFSET
+
+
+def double(n: int) -> int:
+    return n * 2 + OFFSET
+
+
+def fail() -> None:
+    raise ValueError("on purpose")
+== my_kit/py.typed
+== my_kit/words.py
+"""This module stays as it is, because it uses what only Python has."""
+
+
+def count(text):
+    return eval("len(words)", {"words": text.split()})
+== my_kit/words.txt
+one two
+== my_kit-1.0rc1.dist-info/licenses/LICENSE
+Everybody may do everything with this.
+== my_kit-1.0rc1.dist-info/METADATA
+Metadata-Version: 2.4
+Name: My.Kit
+Version: 1.0rc1
+Summary: Numbers and words
+Keywords: numbers,words
+Author: Nobody
+Author-email: Somebody <somebody@example.org>, nobody@example.org
+License-Expression: MIT
+License-File: LICENSE
+Classifier: Typing :: Typed
+Requires-Python: >=3.12
+Provides-Extra: more
+Requires-Dist: other>=2; extra == 'more'
+Requires-Dist: one; (python_version < '3.13') and extra == 'more'
+Project-URL: Repository, https://example.org/kit
+Description-Content-Type: text/markdown
+
+# Kit
+
+Counts "things" — quickly.
+== my_kit-1.0rc1.dist-info/WHEEL
+Wheel-Version: 1.0
+Generator: typhon
+Root-Is-Purelib: true
+Tag: py3-none-any
+== my_kit-1.0rc1.dist-info/entry_points.txt
+[kit.parts]
+words = my_kit.words:count
+
+== my_kit-1.0rc1.dist-info/RECORD
+my_kit-1.0rc1-py3-none-PLATFORM.whl
+== my_kit/__init__.abi3t.so
+== my_kit/__init__.py
+"""Numbers and words."""
+
+from my_kit.numbers import double
+
+__all__ = ["double"]
+== my_kit/inner/__init__.abi3t.so
+== my_kit/inner/__init__.py
+OFFSET = 1
+== my_kit/numbers.abi3t.so
+== my_kit/numbers.py
+"""Compiled code."""
+
+from my_kit.inner import OFFSET
+
+
+def double(n: int) -> int:
+    return n * 2 + OFFSET
+
+
+def fail() -> None:
+    raise ValueError("on purpose")
+== my_kit/py.typed
+== my_kit/words.py
+"""This module stays as it is, because it uses what only Python has."""
+
+
+def count(text):
+    return eval("len(words)", {"words": text.split()})
+== my_kit/words.txt
+one two
+== my_kit__typhon.abi3t.so
+== my_kit-1.0rc1.dist-info/licenses/LICENSE
+Everybody may do everything with this.
+== my_kit-1.0rc1.dist-info/METADATA
+Metadata-Version: 2.4
+Name: My.Kit
+Version: 1.0rc1
+Summary: Numbers and words
+Keywords: numbers,words
+Author: Nobody
+Author-email: Somebody <somebody@example.org>, nobody@example.org
+License-Expression: MIT
+License-File: LICENSE
+Classifier: Typing :: Typed
+Requires-Python: >=3.12
+Provides-Extra: more
+Requires-Dist: other>=2; extra == 'more'
+Requires-Dist: one; (python_version < '3.13') and extra == 'more'
+Project-URL: Repository, https://example.org/kit
+Description-Content-Type: text/markdown
+
+# Kit
+
+Counts "things" — quickly.
+== my_kit-1.0rc1.dist-info/WHEEL
+Wheel-Version: 1.0
+Generator: typhon
+Root-Is-Purelib: false
+Tag: py3-none-PLATFORM
+== my_kit-1.0rc1.dist-info/entry_points.txt
+[kit.parts]
+words = my_kit.words:count
+
+== my_kit-1.0rc1.dist-info/RECORD
+my_kit-1.0rc1.tar.gz
+== my_kit-1.0rc1/LICENSE
+Everybody may do everything with this.
+== my_kit-1.0rc1/PKG-INFO
+Metadata-Version: 2.4
+Name: My.Kit
+Version: 1.0rc1
+Summary: Numbers and words
+Keywords: numbers,words
+Author: Nobody
+Author-email: Somebody <somebody@example.org>, nobody@example.org
+License-Expression: MIT
+License-File: LICENSE
+Classifier: Typing :: Typed
+Requires-Python: >=3.12
+Provides-Extra: more
+Requires-Dist: other>=2; extra == 'more'
+Requires-Dist: one; (python_version < '3.13') and extra == 'more'
+Project-URL: Repository, https://example.org/kit
+Description-Content-Type: text/markdown
+
+# Kit
+
+Counts "things" — quickly.
+== my_kit-1.0rc1/README.md
+# Kit
+
+Counts "things" — quickly.
+== my_kit-1.0rc1/pyproject.toml
+[build-system]
+requires = ["typhon-compiler"]
+build-backend = "typhon_build"
+
+[project]
+name = "My.Kit"
+version = "1.0-RC1"
+description = "Numbers and words"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+keywords = ["numbers", "words"]
+authors = [
+    { name = "Somebody", email = "somebody@example.org" },
+    { name = "Nobody" },
+    { email = "nobody@example.org" },
+]
+classifiers = ["Typing :: Typed"]
+dependencies = []
+
+[project.optional-dependencies]
+more = ["other>=2", "one; python_version < '3.13'"]
+
+[project.urls]
+Repository = "https://example.org/kit"
+
+[project.entry-points."kit.parts"]
+words = "my_kit.words:count"
+
+[tool.typhon]
+except = ["my_kit.words"]
+== my_kit-1.0rc1/src/my_kit/__init__.py
+"""Numbers and words."""
+
+from my_kit.numbers import double
+
+__all__ = ["double"]
+== my_kit-1.0rc1/src/my_kit/inner/__init__.py
+OFFSET = 1
+== my_kit-1.0rc1/src/my_kit/numbers.py
+"""Compiled code."""
+
+from my_kit.inner import OFFSET
+
+
+def double(n: int) -> int:
+    return n * 2 + OFFSET
+
+
+def fail() -> None:
+    raise ValueError("on purpose")
+== my_kit-1.0rc1/src/my_kit/words.py
+"""This module stays as it is, because it uses what only Python has."""
+
+
+def count(text):
+    return eval("len(words)", {"words": text.split()})
+== my_kit-1.0rc1/src/my_kit/words.txt
+one two

@@ -116,8 +116,11 @@ fn add_examples(source: &mut Source) {
 
 /// The files that another file imports.
 pub fn imported(source: &Source) -> HashSet<usize> {
-    let files = Source::IMPORTED..source.files().len();
-    files.flat_map(|file| imports(source, file)).filter_map(|(_, name)| source.module(&name)).collect()
+    (Source::IMPORTED..source.files().len()).flat_map(|file| imported_by(source, file)).collect()
+}
+
+pub fn imported_by(source: &Source, file: usize) -> impl Iterator<Item = usize> {
+    imports(source, file).into_iter().filter_map(|(_, name)| source.module(&name))
 }
 
 impl Search<'_> {

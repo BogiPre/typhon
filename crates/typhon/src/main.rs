@@ -13,11 +13,13 @@ mod build;
 mod cache;
 mod check;
 mod codes;
+mod extension;
 mod folders;
 mod modules;
 mod run;
 mod typing;
 mod update;
+mod wheel;
 mod why;
 
 use arguments::{Command, Emit, HELP};
@@ -55,6 +57,8 @@ fn main() -> ExitCode {
                 Emit::Ir => show_ir(program),
             });
         }
+        Command::Extension { path, output, except } => return extension::build(&path, output.as_deref(), &except),
+        Command::Wheel { kind, folder, output } => return wheel::build(kind, &folder, output.as_deref()),
         Command::Check { paths, change, strict, json } => return check::check(&paths, change, strict, json),
         Command::Why { question: None, .. } => say!("{}", answers::guide(HELP)),
         Command::Why { question: Some(question), json } => return why::why(&question, json),

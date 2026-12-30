@@ -1234,11 +1234,11 @@ fn with_open(cx: &mut Context, file: Stream, code: impl FnOnce(&mut File) -> i64
 }
 
 pub fn count_arguments(cx: &mut Context) -> i64 {
-    let files = cx.files();
-    if files.arguments.is_empty() {
-        files.arguments = os::arguments().iter().map(|name| String::from_utf8_lossy(name).into_owned()).collect();
+    if cx.files().arguments.is_empty() {
+        let all = cx.host.map_or_else(os::arguments, |host| (host.arguments)());
+        cx.files().arguments = all.iter().map(|name| String::from_utf8_lossy(name).into_owned()).collect();
     }
-    files.arguments.len() as i64
+    cx.files().arguments.len() as i64
 }
 
 pub fn argument(cx: &mut Context, index: i64) -> Ref {
