@@ -76,6 +76,6 @@ mod tests {
         ] {
             assert!(reason(program).contains("package manager"), "{program}");
         }
-        assert_eq!(reason("/usr/local/bin/typhon"), "");
+        assert_eq!(reason(&format!("/usr/local/bin/typhon{EXE_SUFFIX}")), "");
     }
 }
