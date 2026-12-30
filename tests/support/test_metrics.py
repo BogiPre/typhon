@@ -14,7 +14,8 @@ def entry(commit: str = "12345678", **quality: float | None) -> metrics.Entry:
     known: dict[str, Any] = {"coverage": 96.4, "programs": 1298, "unsafe": 283, "largest": 3606}
     known |= {"ran": 1.77, "start": 9.7, "size": 34.0}
     progress = {"Syntax": [105, 105], "Names in modules": [3466, 5941]}
-    return {"commit": commit, "date": "2026-12-03", "progress": progress, "quality": known | quality}
+    now = {"commit": commit, "date": "2026-12-03", "system": "Linux"}
+    return now | {"progress": progress, "quality": known | quality}
 
 
 def drawn(*entries: metrics.Entry) -> dict[str, str]:
@@ -48,11 +49,19 @@ class Measuring(unittest.TestCase):
             metrics.cell(page, "`hello`", "Colors")
 
 
+class History(unittest.TestCase):
+    def test_it_only_has_what_can_be_compared(self) -> None:
+        old, again, now = entry(), entry("abcdef01"), entry("abcdef01", unsafe=1)
+        self.assertEqual(metrics.joined([old, again], now), [old, now])
+        self.assertEqual(metrics.joined([old | {"system": "macOS"}], now), [now])
+        self.assertEqual(len(metrics.joined([entry(str(number)) for number in range(90)], now)), metrics.KEPT)
+
+
 class Text(unittest.TestCase):
     def test_what_changed_is_next_to_it(self) -> None:
         now = entry("abcdef01", coverage=96.5, programs=2500, unsafe=280, ran=1.7)
         text = metrics.as_text([entry(), now])
-        self.assertIn("Typhon at abcdef01, 2026-12-03, compared with 12345678", text)
+        self.assertIn("Typhon at abcdef01, 2026-12-03, on Linux, compared with 12345678", text)
         self.assertIn("| Names in modules | 3,466 of 5,941 |  |", text)
         for row in ["96.5 % | +0.1 |", "2,500 | +1,202 |", "280 | -3 |", "1.70 | -0.07 |", "34.0 KB |  |"]:
             self.assertIn(row, text)
@@ -73,7 +82,7 @@ class Pictures(unittest.TestCase):
             )
             self.assertLessEqual({"Syntax", "100 %", "Names in modules", "3,466 of 5,941", "58 %"}, {*progress})
             self.assertLessEqual({"Blocks of unsafe code", "–", "3,606 lines", "34.0 KB"}, {*quality})
-            self.assertIn("Measured at 12345678, 3 December 2026", quality)
+            self.assertIn("Measured on Linux at 12345678, 3 December 2026", quality)
 
     def test_light_and_dark_differ_only_in_colors(self) -> None:
         files = drawn(entry())

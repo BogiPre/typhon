@@ -13,6 +13,7 @@ A shared computer can't tell how long something takes, so the time to start is f
 
 import argparse
 import json
+import platform
 import re
 import subprocess
 import tempfile
@@ -26,7 +27,7 @@ import count
 ROOT = count.ROOT
 PAGE = ROOT / "docs" / "performance.md"
 
-type Entry = dict[str, Any]  # `commit`, `date`, `progress` with what works and all, and `quality`
+type Entry = dict[str, Any]  # `commit`, `date`, `system`, `progress` with what works and all, and `quality`
 type Row = tuple[str, str, float | None]  # a name, a number as text, and what to compare
 
 QUALITY = {
@@ -98,8 +99,20 @@ def quality(coverage: Path | None, speed: Entry | None) -> dict[str, float | Non
 def measured(coverage: Path | None, speed: Entry | None) -> Entry:
     command = ["git", "-C", ROOT, "log", "-1", "--abbrev=8", "--format=%h %cs"]
     commit, day = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split()
-    progress = {part.name: [part.works, part.all] for part in count.parts()}
-    return {"commit": commit, "date": day, "progress": progress, "quality": quality(coverage, speed)}
+    return {
+        "commit": commit,
+        "date": day,
+        "system": platform.system().replace("Darwin", "macOS"),
+        "progress": {part.name: [part.works, part.all] for part in count.parts()},
+        "quality": quality(coverage, speed),
+    }
+
+
+def joined(entries: list[Entry], now: Entry) -> list[Entry]:
+    """The history with a new commit. The same commit again replaces its numbers. Those of another system go, because
+    Python has other modules there, and a program another size."""
+    same = [each for each in entries if each.get("system") == now["system"] and each["commit"] != now["commit"]]
+    return [*same, now][-KEPT:]
 
 
 def shown(key: str, value: float | None) -> str:
@@ -116,7 +129,7 @@ def as_text(entries: list[Entry]) -> str:
     """The newest numbers as a table, with what changed since the ones before."""
     *_, before, now = [{}, *entries]
     old = {name: value for name, _, value in rows(before)} if before else {}
-    text = f"Typhon at {now['commit']}, {now['date']}"
+    text = f"Typhon at {now['commit']}, {now['date']}, on {now['system']}"
     text += f", compared with {before['commit']}\n\n" if before else "\n\n"
     text += "| | | Change |\n|---|--:|--:|\n"
     for name, number, value in rows(now):
@@ -194,7 +207,7 @@ polyline {{ fill: none; stroke: {colors["quiet"]}; stroke-width: 1.5; stroke-lin
 def write(folder: Path, entries: list[Entry]) -> None:
     now = entries[-1]
     day = date.fromisoformat(now["date"])
-    when = f"Measured at {now['commit']}, {day.day} {day:%B %Y}"
+    when = f"Measured on {now['system']} at {now['commit']}, {day.day} {day:%B %Y}"
     for mode, colors in COLORS.items():
         progress = picture("How much of Python works", progress_rows(entries), "Compared with CPython 3.15", colors)
         (folder / f"progress-{mode}.svg").write_text(progress)
@@ -211,7 +224,7 @@ def main() -> None:
     known = args.folder / "metrics.json"
     before = json.loads(known.read_text()) if known.exists() else []
     speed = args.folder / "speed.json"
-    entries = [*before, measured(args.coverage, json.loads(speed.read_text())[-1] if speed.exists() else None)][-KEPT:]
+    entries = joined(before, measured(args.coverage, json.loads(speed.read_text())[-1] if speed.exists() else None))
     args.folder.mkdir(parents=True, exist_ok=True)
     write(args.folder, entries)
     print(as_text(entries))
