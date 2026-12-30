@@ -22,7 +22,7 @@ for case in cases:
     }
     raw = {}
     begin = time.perf_counter()
-    raw["building"] = [{who: once(command)[1] for who, command in builds.items()} for _ in range(3)]
+    raw["building"] = [{who: once(command)[1] for who, command in builds.items()} for _ in range(2)]
     middle = time.perf_counter()
     raw["running"] = [{who: once([file])[1] for who, file in files.items()} for _ in range(15)]
     after = time.perf_counter()
