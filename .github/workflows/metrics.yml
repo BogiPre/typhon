@@ -15,6 +15,7 @@ on:
       - tests/support/coverage.py
       - tests/support/metrics.py
       - tests/support/test_metrics.py
+      - tests/test_speed.py
 
 permissions:
   contents: read
@@ -45,7 +46,7 @@ jobs:
         with:
           python-version: "3.15.3"
       - run: python3 tests/support/test_metrics.py
-      - run: python3 tests/bench/test_live.py
+      - run: python3 tests/test_speed.py
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component llvm-tools
       - run: cargo build --release --locked
       - name: Get the numbers so far
@@ -103,7 +104,7 @@ jobs:
           test -z "$(find . ! -type f ! -type d)" -a -z "$(find . -size +4M)"
           jq --exit-status 'length <= 50 and all(.[]; (.commit | test("^[0-9a-f]{8,40}$")) and
             all(.quality[]; . == null or type == "number") and all(.progress[][]; type == "number"))' metrics.json
-          jq --exit-status 'length <= 200 and all(.[]; (.commit | test("^[0-9a-f]{8,40}$")) and
+          jq --exit-status 'length <= 100 and all(.[]; (.commit | test("^[0-9a-f]{8,40}$")) and
             all(.programs | keys[]; test("^[a-z_]+$")) and all(.programs[][]; length == 3 and all(.[]; type == "number"))
             and all(.changed | keys[]; test("^[a-z_]+$")) and all(.changed[][]; type == "number"))' speed.json
           if [ -e comment.md ]; then

@@ -19,8 +19,7 @@ from bench.report import mean, short
 
 HOME = "https://github.com/Liteykin/typhon"
 PAGE = Path(__file__).with_suffix(".html")
-ABOUT = """Each number says how many times as much as Rust Typhon needs, for the same program: 1 is the same, and less is better.
-"""
+ABOUT = "The same programs with Typhon and in Rust. Rust is 1, and less is better: at 0.5, Typhon needs half as much."
 MEASURES = {
     "ran": "Instructions",
     "cycles": "Cycles",
@@ -33,7 +32,7 @@ RUNS, BUILDS = 15, 3
 # A smaller difference isn't worth a line, even where it is certain.
 LEAST = 0.01
 # So many commits stay in the history.
-KEPT = 200
+KEPT = 100
 
 type Value = list[float]  # Typhon's number, Rust's, and how far apart several runs are, as a part of the number
 type Values = dict[str, dict[str, Value]]  # for each program and each measure
@@ -90,7 +89,10 @@ def entry_of(cases: list[Case]) -> Entry:
     values = {}
     for number, case in enumerate(cases, 1):
         print(f"\r{number} of {len(cases)}: {case.name:20}", end="", file=sys.stderr, flush=True)
-        values[case.name] = {name: [float(f"{part:.6g}") for part in value] for name, value in measured(case).items()}
+        values[case.name] = {
+            name: [float(f"{ours:.6g}"), float(f"{rust:.6g}"), float(f"{apart:.2g}")]
+            for name, (ours, rust, apart) in measured(case).items()
+        }
     print(file=sys.stderr)
     commit, day = git("log", "-1", "--abbrev=8", "--format=%h %cs").split()
     folders = {case.folder: [values[other.name] for other in cases if other.folder == case.folder] for case in cases}
@@ -136,7 +138,7 @@ def lines(entries: list[Entry]) -> Iterator[tuple[float, str]]:
     for name, moved in now["changed"].items():
         for measure, change in moved.items():
             numbers = (shown(measure, entry["programs"][name][measure]) for entry in (before, now))
-            yield change, row([f"`{name}`", MEASURES[measure], *numbers, f"**{change:+.1%}**"])
+            yield change, row([f"`{name}`", MEASURES[measure], *numbers, f"**{100 * change:+.1f} %**"])
 
 
 def changed(entries: list[Entry], most: int) -> str:
@@ -209,7 +211,7 @@ def write(folder: Path, now: Entry, cases: list[Case]) -> str:
     (folder / "site" / "index.html").write_text(page(entries, cases))
     head, every = compared_with(entries), everything(now, cases)
     (folder / "speed.md").write_text(
-        f"# How fast Typhon is\n\n{ABOUT}\n{head}\n{changed(entries, 1000)}\n## All programs\n\n{every}\n"
+        f"# How fast Typhon is\n\n{ABOUT}\n\n{head}\n{changed(entries, 1000)}\n## All programs\n\n{every}\n"
         f"Measured on {now['computer']} with {now['tools']}.\n"
     )
     # A comment for the pull request, if Typhon did something and not another computer.

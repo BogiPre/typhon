@@ -1,0 +1,137 @@
+"""Tests what `speed.py --live` makes of its numbers: `python3 tests/test_speed.py`."""
+
+import json
+import re
+import tempfile
+import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+from bench import live
+from bench.measure import Case
+
+CASES = [Case("fib", "small"), Case("orders", "large")]
+
+
+def values(ran: float = 1000, cycles: float = 1.5, apart: float = 0.01) -> dict[str, live.Value]:
+    known: dict[str, live.Value] = {"ran": [ran, 2000, 0], "cycles": [cycles, 1, apart], "memory": [2e6, 1e6, 0]}
+    return known | {"size": [34000, 340000, 0], "building": [0.25, 1, 0.02]}
+
+
+def entry(commit: str = "12345678", **programs: dict[str, live.Value]) -> live.Entry:
+    means = {folder: dict.fromkeys(live.MEASURES, 1.25) for folder in ("small", "large")}
+    programs = {"fib": values(), "orders": values()} | programs
+    return {
+        "commit": commit, "date": "2026-12-03", "computer": "Neoverse-N2", "tools": "Rust 1.101.0", "mean": means,
+        "programs": programs,
+    }  # fmt: skip
+
+
+@contextmanager
+def folder() -> Iterator[Path]:
+    """A folder for the results, with a history where each commit is the next one."""
+    with tempfile.TemporaryDirectory() as name, patch.object(live, "git", return_value="1\n"):
+        yield Path(name)
+
+
+class Measuring(unittest.TestCase):
+    def test_counted_numbers_are_those_in_the_middle(self) -> None:
+        pairs = [({"ran": ours}, {"ran": rust}) for ours, rust in [(100, 50), (104, 70), (96, 60)]]
+        self.assertEqual(live.counted(pairs, "ran"), [100, 60, 0.04])
+
+    def test_cycles_only_count_against_the_neighbour(self) -> None:
+        # The computer gets slower and slower, for both.
+        pairs = [({"cycles": 150.0 * slow}, {"cycles": 100.0 * slow}) for slow in (1, 2, 5)]
+        self.assertEqual(live.compared(pairs), [1.5, 1, 0])
+
+    def test_both_programs_have_to_print_the_same(self) -> None:
+        with patch.object(live, "once", side_effect=lambda command: (command[0], {})):
+            self.assertEqual(live.in_turns(["a"], ["a"], 2), [({}, {}), ({}, {})])
+            with self.assertRaisesRegex(SystemExit, "a prints something else than b"):
+                live.in_turns(["a"], ["b"], 2)
+
+
+class Comparing(unittest.TestCase):
+    def moves(self, before: dict[str, live.Value], now: dict[str, live.Value]) -> dict[str, float]:
+        return live.moves({"fib": before}, {"fib": now}).get("fib", {})
+
+    def test_a_change_is_larger_than_what_runs_differ(self) -> None:
+        self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.6)), {"cycles": 0.0667})
+        self.assertEqual(self.moves(values(cycles=1.5, apart=0.04), values(cycles=1.6, apart=0.04)), {})
+
+    def test_a_tiny_change_is_none(self) -> None:
+        self.assertEqual(self.moves(values(ran=1000), values(ran=1009)), {})
+        self.assertEqual(self.moves(values(ran=1000), values(ran=900)), {"ran": -0.1})
+
+    def test_a_new_program_has_no_change(self) -> None:
+        self.assertEqual(live.moves({}, {"fib": values()}), {})
+
+
+class Writing(unittest.TestCase):
+    def test_the_first_commit_has_nothing_to_compare_with(self) -> None:
+        with folder() as results:
+            text = live.write(results, entry(), CASES)
+            self.assertIn("the first one measured", text)
+            self.assertIn("| 0.50 | 1.50 | 2.00 | 0.10 | 0.25 |", text)
+            self.assertFalse((results / "comment.md").exists())
+
+    def test_what_changed_is_in_the_summary_and_in_a_comment(self) -> None:
+        with folder() as results:
+            live.write(results, entry(), CASES)
+            text = live.write(results, entry("abcdef01", fib=values(ran=900), orders=values(cycles=1.8)), CASES)
+            comment = (results / "comment.md").read_text()
+        for each in (text, comment):
+            self.assertIn("| `fib` | Instructions | 1.0k | 900 | **-10.0 %** |", each)
+            self.assertIn("| `orders` | Cycles | 1.50 × Rust | 1.80 × Rust | **+20.0 %** |", each)
+            self.assertLess(each.index("Worse"), each.index("Better"))
+        self.assertNotIn("All programs", comment)
+
+    def test_without_a_change_there_is_no_comment(self) -> None:
+        with folder() as results:
+            live.write(results, entry(), CASES)
+            self.assertIn("No program changed", live.write(results, entry("abcdef01"), CASES))
+            self.assertFalse((results / "comment.md").exists())
+
+    def test_another_computer_is_said_and_makes_no_comment(self) -> None:
+        with folder() as results:
+            live.write(results, entry(), CASES)
+            text = live.write(results, entry("abcdef01", fib=values(ran=900)) | {"tools": "Rust 1.102.0"}, CASES)
+            self.assertIn("Neoverse-N2 with Rust 1.101.0 measured the time before", text)
+            self.assertFalse((results / "comment.md").exists())
+
+    def test_several_commits_together_are_said(self) -> None:
+        with folder() as results:
+            live.write(results, entry(), CASES)
+            with patch.object(live, "git", return_value="3\n"):
+                self.assertIn("3 changes earlier", live.write(results, entry("abcdef01"), CASES))
+
+    def test_a_commit_that_is_measured_again_replaces_itself(self) -> None:
+        with folder() as results:
+            for commit in ("12345678", "abcdef01", "abcdef01"):
+                live.write(results, entry(commit), CASES)
+            known = json.loads((results / "speed.json").read_text())
+        self.assertEqual([each["commit"] for each in known], ["12345678", "abcdef01"])
+
+    def test_old_commits_go(self) -> None:
+        with folder() as results, patch.object(live, "KEPT", 3):
+            for number in range(5):
+                live.write(results, entry(f"{number:08}"), CASES)
+            known = json.loads((results / "speed.json").read_text())
+        self.assertEqual([each["commit"] for each in known], ["00000002", "00000003", "00000004"])
+
+    def test_the_page_has_all_it_needs(self) -> None:
+        with folder() as results:
+            live.write(results, entry(), CASES)
+            page = (results / "site" / "index.html").read_text()
+        data = json.loads(re.findall(r'<script type="application/json".*?>(.*?)</script>', page)[0])
+        self.assertEqual(data["programs"]["fib"], {"kind": "small", "about": CASES[0].about})
+        self.assertEqual(data["entries"][0]["programs"]["fib"]["ran"], [1000, 2000, 0])
+        # Nothing comes from another place, not even a font.
+        self.assertIn("default-src 'none'", page)
+        self.assertEqual(re.findall(r"<link|<img|@import|url\(|\bsrc=|\bfetch\(", page), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
