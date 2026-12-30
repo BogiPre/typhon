@@ -39,7 +39,7 @@ KEPT = 100
 type Value = list[float]  # Typhon's number, Rust's, and how far apart the runs are, as a part of the number
 type Values = dict[str, dict[str, Value]]  # for each program and each measure
 type Moves = dict[str, dict[str, float]]  # how much it moved, 0.1 for 10 % more
-type Entry = dict[str, Any]  # one commit: `commit`, `date`, `computer`, `programs` with values, `mean` and `changed`
+type Entry = dict[str, Any]  # one commit: `commit`, `date`, `computer`, `start`, `programs` with values, `mean`, `changed`
 
 
 def in_turns(ours: list[str], rust: list[str], rounds: int) -> list[tuple[Numbers, Numbers]]:
@@ -90,7 +90,9 @@ def measured(case: Case) -> dict[str, Value]:
 
 def entry_of(cases: list[Case]) -> Entry:
     """Measures these programs now."""
-    if not once([TYPHON, "version"])[1].get("ran"):
+    # What Typhon needs to compile and run the smallest program.
+    start = once([TYPHON, "run", str(CASES / "small" / "hello.py")], is_cold=True)[1].get("ran")
+    if not start:
         sys.exit("the processor doesn't count here; on Linux, `sudo sysctl kernel.perf_event_paranoid=2` may help")
     values = {}
     for number, case in enumerate(cases, 1):
@@ -106,7 +108,15 @@ def entry_of(cases: list[Case]) -> Entry:
         folder: {name: round(mean(value[name][0] / value[name][1] for value in inside), 4) for name in MEASURES}
         for folder, inside in folders.items()
     }
-    return {"commit": commit, "date": day, "computer": computer(), "tools": tools(), "mean": means, "programs": values}
+    return {
+        "commit": commit,
+        "date": day,
+        "computer": computer(),
+        "tools": tools(),
+        "start": start,
+        "mean": means,
+        "programs": values,
+    }
 
 
 def tools() -> str:

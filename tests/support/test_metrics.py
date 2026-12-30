@@ -12,7 +12,7 @@ import metrics
 
 def entry(commit: str = "12345678", **quality: float | None) -> metrics.Entry:
     known: dict[str, Any] = {"coverage": 96.4, "programs": 1298, "unsafe": 283, "largest": 3606}
-    known |= {"ran": 1.77, "start": 9.7, "size": 34.0}
+    known |= {"ran": 1.77, "start": 6.53, "size": 34.0}
     progress = {"Syntax": [105, 105], "Names in modules": [3466, 5941]}
     now = {"commit": commit, "date": "2026-12-03", "system": "ARM64 Linux"}
     return now | {"progress": progress, "quality": known | quality}
@@ -41,12 +41,6 @@ class Measuring(unittest.TestCase):
     def test_only_all_lines_are_100_percent(self) -> None:
         self.assertEqual(metrics.reached('{"total": {"covered": 99999, "lines": 100000}, "crates": {}}'), 99.9)
         self.assertEqual(metrics.reached('{"total": {"covered": 1000, "lines": 1000}, "crates": {}}'), 100)
-
-    def test_the_page_about_speed_has_the_numbers(self) -> None:
-        page = metrics.PAGE.read_text()
-        self.assertRegex(metrics.cell(page, "`hello`", "`typhon run`, with compiling"), r"^\d+(\.\d+)? ms$")
-        with self.assertRaises(ValueError):
-            metrics.cell(page, "`hello`", "Colors")
 
 
 class History(unittest.TestCase):

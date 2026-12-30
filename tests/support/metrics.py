@@ -7,8 +7,6 @@ Two pictures go into this folder, each for a light and a dark page: `progress` s
 `README.md` says them as text, which is also printed. If the folder has a `metrics.json`, its numbers are the ones
 before. `--coverage` is a file with what `coverage.py --json` has printed, and the instructions are from the `speed.json`
 that `tests/speed.py --live` leaves in the folder. Without them, there are no such numbers.
-
-A shared computer can't tell how long something takes, so the time to start is from `docs/performance.md`.
 """
 
 import argparse
@@ -25,7 +23,6 @@ from typing import Any
 import count
 
 ROOT = count.ROOT
-PAGE = ROOT / "docs" / "performance.md"
 
 type Entry = dict[str, Any]  # `commit`, `date`, `system`, `progress` with what works and all, and `quality`
 type Row = tuple[str, str, float | None]  # a name, a number as text, and what to compare
@@ -36,7 +33,7 @@ QUALITY = {
     "unsafe": ("Blocks of `unsafe` code", "{:,}"),
     "largest": ("Largest file", "{:,} lines"),
     "ran": ("Instructions, Rust is 1", "{:.2f}"),
-    "start": ("Compile and run “hello”", "{:.1f} ms"),
+    "start": ("Instructions to run “hello”", "{:.2f} M"),
     "size": ("A finished “hello”", "{:.1f} KB"),
 }
 # So many entries stay in `metrics.json`, and make the lines in the picture.
@@ -69,18 +66,6 @@ def reached(coverage: str) -> float:
     return 1000 * total["covered"] // total["lines"] / 10
 
 
-def cell(page: str, row: str, column: str) -> str:
-    """What the first table with this row and this column has there."""
-    header: list[str] = []
-    for line in page.splitlines():
-        cells = [text.strip() for text in line.strip("|").split("|")]
-        if column in cells:
-            header = cells
-        elif header and cells[0].startswith(row):
-            return cells[header.index(column)]
-    raise ValueError(f"no table has {row} and {column}")
-
-
 def quality(coverage: Path | None, speed: Entry | None) -> dict[str, float | None]:
     sources = {path: path.read_text() for kind in ("rs", "py") for path in ROOT.glob(f"crates/*/src/**/*.{kind}")}
     found: dict[str, float | None] = {"coverage": reached(coverage.read_text()) if coverage else None}
@@ -88,7 +73,7 @@ def quality(coverage: Path | None, speed: Entry | None) -> dict[str, float | Non
     found["unsafe"] = sum(unsafe(code) for path, code in sources.items() if path.suffix == ".rs")
     found["largest"] = max(len(code.splitlines()) for code in sources.values())
     found["ran"] = speed["mean"]["large"]["ran"] if speed else None
-    found["start"] = float(cell(PAGE.read_text(), "`hello`", "`typhon run`, with compiling").removesuffix(" ms"))
+    found["start"] = round(speed["start"] / 1e6, 2) if speed else None
     with tempfile.TemporaryDirectory() as folder:
         hello = Path(folder) / "hello"
         command = [count.TYPHON, "build", ROOT / "tests/speed/small/hello.py", "-o", hello]
