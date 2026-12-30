@@ -30,9 +30,10 @@ def entry(commit: str = "12345678", **programs: dict[str, live.Value]) -> live.E
 
 
 @contextmanager
-def folder() -> Iterator[Path]:
-    """A folder for the results, with a history where each commit is the next one."""
-    with tempfile.TemporaryDirectory() as name, patch.object(live, "git", return_value="1\n"):
+def folder(later: int = 1, edited: str = "") -> Iterator[Path]:
+    """A folder for the results, and so many commits between two of them, which edit a file."""
+    answers = {"rev-list": f"{later}\n", "diff": edited}
+    with tempfile.TemporaryDirectory() as name, patch.object(live, "git", side_effect=lambda command, *_: answers[command]):
         yield Path(name)
 
 
@@ -102,10 +103,17 @@ class Writing(unittest.TestCase):
             self.assertFalse((results / "comment.md").exists())
 
     def test_several_commits_together_are_said(self) -> None:
-        with folder() as results:
+        with folder(later=3) as results:
             live.write(results, entry(), CASES)
-            with patch.object(live, "git", return_value="3\n"):
-                self.assertIn("3 changes earlier", live.write(results, entry("abcdef01"), CASES))
+            self.assertIn("3 changes earlier", live.write(results, entry("abcdef01"), CASES))
+
+    def test_a_program_that_was_edited_is_no_change_of_typhon(self) -> None:
+        with folder(edited="tests/speed/small/fib.rs\n") as results:
+            live.write(results, entry(), CASES)
+            slower = values(ran=2000)
+            text = live.write(results, entry("abcdef01", fib=slower, orders=slower), CASES)
+        self.assertIn("| `orders` | Instructions |", text)
+        self.assertNotIn("| `fib` | Instructions |", text)
 
     def test_a_commit_that_is_measured_again_replaces_itself(self) -> None:
         with folder() as results:

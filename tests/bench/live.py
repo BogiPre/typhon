@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from bench.measure import OUT, ROOT, RUST, SMALLEST, TYPHON, Case, Numbers, computer, memory, once, version
+from bench.measure import CASES, OUT, ROOT, RUST, SMALLEST, TYPHON, Case, Numbers, computer, memory, once, version
 from bench.page import FOLDERS, row, times
 from bench.report import mean, short
 
@@ -202,8 +202,12 @@ def write(folder: Path, now: Entry, cases: list[Case]) -> str:
         entries.pop()
     now |= {"changed": {}, "later": 0}
     if entries:
-        now["changed"] = moves(entries[-1]["programs"], now["programs"])
-        now["later"] = int(git("rev-list", "--count", f"{entries[-1]['commit']}..{now['commit']}"))
+        between = f"{entries[-1]['commit']}..{now['commit']}"
+        now["later"] = int(git("rev-list", "--count", between))
+        # Another program has other numbers, but not because of Typhon.
+        edited = {Path(name).stem for name in git("diff", "--name-only", between, "--", CASES).splitlines()}
+        same = {name: values for name, values in now["programs"].items() if name not in edited}
+        now["changed"] = moves(entries[-1]["programs"], same)
     entries = [*entries, now][-KEPT:]
     folder.mkdir(parents=True, exist_ok=True)
     history.write_text("[\n" + ",\n".join(json.dumps(entry, separators=(",", ":")) for entry in entries) + "\n]\n")
