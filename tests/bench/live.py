@@ -1,0 +1,219 @@
+"""Measures every program next to its Rust version, and tells what a commit has changed.
+
+This also works where others use the computer too. It is fast now and slow then, so a time says little there. But the
+instructions of a program are nearly the same in every run. Cycles count as a ratio: the program of Typhon and the one
+in Rust take turns, so that both have the same luck.
+"""
+
+import json
+import statistics
+import subprocess
+import sys
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from typing import Any
+
+from bench.measure import OUT, ROOT, RUST, SMALLEST, TYPHON, Case, Numbers, computer, memory, once, version
+from bench.page import FOLDERS, row, times
+from bench.report import mean, short
+
+HOME = "https://github.com/Liteykin/typhon"
+PAGE = Path(__file__).with_suffix(".html")
+ABOUT = """Each number says how many times as much as Rust Typhon needs, for the same program: 1 is the same, and less is better.
+"""
+MEASURES = {
+    "ran": "Instructions",
+    "cycles": "Cycles",
+    "memory": "Memory",
+    "size": "File size",
+    "building": "Compiling",
+}
+# How often a program runs, and how often it is compiled.
+RUNS, BUILDS = 15, 3
+# A smaller difference isn't worth a line, even where it is certain.
+LEAST = 0.01
+# So many commits stay in the history.
+KEPT = 200
+
+type Value = list[float]  # Typhon's number, Rust's, and how far apart several runs are, as a part of the number
+type Values = dict[str, dict[str, Value]]  # for each program and each measure
+type Moves = dict[str, dict[str, float]]  # how much it moved, 0.1 for 10 % more
+type Entry = dict[str, Any]  # one commit: `commit`, `date`, `computer`, `programs` with values, `mean` and `changed`
+
+
+def in_turns(ours: list[str], rust: list[str], rounds: int) -> list[tuple[Numbers, Numbers]]:
+    found = []
+    for _ in range(rounds):
+        (text, one), (other, two) = once(ours), once(rust)
+        if text != other:
+            sys.exit(f"{ours[-1]} prints something else than {rust[-1]}")
+        found.append((one, two))
+    return found
+
+
+def apart(values: list[float]) -> float:
+    return (max(values) - min(values)) / 2 / statistics.median(values)
+
+
+def counted(pairs: list[tuple[Numbers, Numbers]], measure: str) -> Value:
+    """A number that hardly differs between two runs."""
+    ours, rust = ([numbers[measure] for numbers in one] for one in zip(*pairs, strict=True))
+    return [statistics.median(ours), statistics.median(rust), apart(ours)]
+
+
+def compared(pairs: list[tuple[Numbers, Numbers]]) -> Value:
+    """The cycles against those of Rust, which are 1."""
+    ratios = [ours["cycles"] / rust["cycles"] for ours, rust in pairs]
+    return [statistics.median(ratios), 1, apart(ratios)]
+
+
+def measured(case: Case) -> dict[str, Value]:
+    ours, rust = (str(OUT / f"{case.name}-{who}") for who in ("typhon", "rust"))
+    build = [TYPHON, "build", str(case.python), "-o", ours]
+    building = [(once(build)[1], once([*RUST, *SMALLEST, str(case.rust), "-o", rust])[1]) for _ in range(BUILDS)]
+    running = in_turns([ours], [rust], RUNS)
+    most = [(memory([ours]), memory([rust])) for _ in range(BUILDS)]
+    sizes = [float(Path(file).stat().st_size) for file in (ours, rust)]
+    return {
+        "ran": counted(running, "ran"),
+        "cycles": compared(running),
+        "memory": counted(most, "memory"),
+        "size": [*sizes, 0],
+        "building": compared(building),
+    }
+
+
+def entry_of(cases: list[Case]) -> Entry:
+    """Measures these programs now."""
+    if not once([TYPHON, "version"])[1].get("ran"):
+        sys.exit("the processor doesn't count here; on Linux, `sudo sysctl kernel.perf_event_paranoid=2` may help")
+    values = {}
+    for number, case in enumerate(cases, 1):
+        print(f"\r{number} of {len(cases)}: {case.name:20}", end="", file=sys.stderr, flush=True)
+        values[case.name] = {name: [float(f"{part:.6g}") for part in value] for name, value in measured(case).items()}
+    print(file=sys.stderr)
+    commit, day = git("log", "-1", "--abbrev=8", "--format=%h %cs").split()
+    folders = {case.folder: [values[other.name] for other in cases if other.folder == case.folder] for case in cases}
+    means = {
+        folder: {name: round(mean(value[name][0] / value[name][1] for value in inside), 4) for name in MEASURES}
+        for folder, inside in folders.items()
+    }
+    return {"commit": commit, "date": day, "computer": computer(), "tools": tools(), "mean": means, "programs": values}
+
+
+def tools() -> str:
+    clang = version("clang").splitlines()[0]
+    return f"{clang} and Rust {version('rustc').split()[1]}"
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", "-C", ROOT, *args], check=True, capture_output=True, text=True).stdout
+
+
+def moves(before: Values, now: Values) -> Moves:
+    """What is different for sure: by more than the runs were apart, both times."""
+    found: Moves = {}
+    for name, values in now.items():
+        for measure, (ours, _, spread) in values.items():
+            if old := before.get(name, {}).get(measure):
+                change = ours / old[0] - 1
+                if abs(change) >= max(LEAST, spread + old[2]):
+                    found.setdefault(name, {})[measure] = round(change, 4)
+    return found
+
+
+def shown(measure: str, value: Value) -> str:
+    """Typhon's number, or how many times as much as Rust where only that is known."""
+    ours, rust, _ = value
+    if rust == 1:
+        return f"{times(ours)} × Rust"
+    return short(ours) if measure == "ran" else f"{short(ours)}B"
+
+
+def lines(entries: list[Entry]) -> Iterator[tuple[float, str]]:
+    """Each change with its line in a table."""
+    *_, before, now = entries
+    for name, moved in now["changed"].items():
+        for measure, change in moved.items():
+            numbers = (shown(measure, entry["programs"][name][measure]) for entry in (before, now))
+            yield change, row([f"`{name}`", MEASURES[measure], *numbers, f"**{change:+.1%}**"])
+
+
+def changed(entries: list[Entry], most: int) -> str:
+    """What got better and what got worse, in two tables, with the largest changes first."""
+    now, text = entries[-1], ""
+    if not now["changed"]:
+        return "No program changed by more than the runs differ.\n"
+    found = list(lines(entries))
+    for title, sign in ("Worse", -1), ("Better", 1):
+        if part := [line for _, line in sorted((sign * change, line) for change, line in found if sign * change < 0)]:
+            more = f"\nAnd {len(part) - most} more.\n" if len(part) > most else ""
+            head = row([title, "", "Before", "Now", "Change"]) + row(["---", "---", "--:", "--:", "--:"])
+            text += f"{head}{''.join(part[:most])}{more}\n"
+    return text
+
+
+def compared_with(entries: list[Entry]) -> str:
+    """Which commits are compared, and what else is different."""
+    now = entries[-1]
+    text = f"[`{now['commit']}`]({HOME}/commit/{now['commit']}), {now['date']}"
+    if len(entries) == 1:
+        return f"{text}, the first one measured.\n"
+    before = entries[-2]
+    text += f", compared with [`{before['commit']}`]({HOME}/commit/{before['commit']})"
+    text += f", {now['later']} changes earlier. All of them did this together.\n" if now["later"] > 1 else ".\n"
+    if is_other(before, now):
+        text += f"\nTyphon isn't all that changed: {before['computer']} with {before['tools']} measured the time before.\n"
+    return text
+
+
+def is_other(before: Entry, now: Entry) -> bool:
+    return any(before[name] != now[name] for name in ("computer", "tools"))
+
+
+def everything(now: Entry, cases: list[Case]) -> str:
+    """All programs in a table: how many times as much as Rust each one needs."""
+    text = row(["Program", *MEASURES.values()]) + row(["---", *["--:"] * len(MEASURES)])
+    for case in cases:
+        if values := now["programs"].get(case.name):
+            links = (f"[{path.suffix[1:]}]({HOME}/blob/{now['commit']}/{path.relative_to(ROOT)})" for path in (case.python, case.rust))
+            text += row([f"`{case.name}` {' '.join(links)}", *(times(ours / rust) for ours, rust, _ in values.values())])
+    for folder, means in now["mean"].items():
+        text += row([f"**Mean of the {FOLDERS[folder][0].lower()}**", *(f"**{times(means[name])}**" for name in MEASURES)])
+    return text
+
+
+def page(entries: list[Entry], cases: list[Case]) -> str:
+    """The page with the history of every program that there is now."""
+    programs = {case.name: {"kind": case.folder, "about": case.about} for case in cases}
+    data = {"home": HOME, "measures": MEASURES, "programs": programs, "entries": entries}
+    # Inside of a script, only `</` could end the data too early.
+    return PAGE.read_text().replace("DATA", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+
+
+def write(folder: Path, now: Entry, cases: list[Case]) -> str:
+    """Adds a commit to the history in this folder, and writes all that shows it. Returns a summary."""
+    history = folder / "speed.json"
+    entries = json.loads(history.read_text()) if history.exists() else []
+    # The same commit again replaces its numbers.
+    if entries and entries[-1]["commit"] == now["commit"]:
+        entries.pop()
+    now |= {"changed": {}, "later": 0}
+    if entries:
+        now["changed"] = moves(entries[-1]["programs"], now["programs"])
+        now["later"] = int(git("rev-list", "--count", f"{entries[-1]['commit']}..{now['commit']}"))
+    entries = [*entries, now][-KEPT:]
+    folder.mkdir(parents=True, exist_ok=True)
+    history.write_text("[\n" + ",\n".join(json.dumps(entry, separators=(",", ":")) for entry in entries) + "\n]\n")
+    (folder / "site").mkdir(exist_ok=True)
+    (folder / "site" / "index.html").write_text(page(entries, cases))
+    head, every = compared_with(entries), everything(now, cases)
+    (folder / "speed.md").write_text(
+        f"# How fast Typhon is\n\n{ABOUT}\n{head}\n{changed(entries, 1000)}\n## All programs\n\n{every}\n"
+        f"Measured on {now['computer']} with {now['tools']}.\n"
+    )
+    # A comment for the pull request, if Typhon did something and not another computer.
+    if now["changed"] and not is_other(*entries[-2:]):
+        (folder / "comment.md").write_text(f"{head}\n{changed(entries, 10)}")
+    details = f"<details><summary>All programs, against Rust</summary>\n\n{every}\n</details>\n"
+    return f"## Speed\n\n{head}\n{changed(entries, 1000)}\n{details}"

@@ -5,9 +5,10 @@
 Two pictures go into this folder, each for a light and a dark page: `progress` says how much of Python works, and
 `quality` how good Typhon is and how that has changed. `metrics.json` has the numbers, the newest last, and
 `README.md` says them as text, which is also printed. If the folder has a `metrics.json`, its numbers are the ones
-before. `--coverage` is a file with what `coverage.py --json` has printed. Without it, there is no such number.
+before. `--coverage` is a file with what `coverage.py --json` has printed, and the cycles are from the `speed.json`
+that `tests/speed.py --live` leaves in the folder. Without them, there are no such numbers.
 
-A shared computer is no place to measure speed, so that comes from `docs/performance.md`.
+A shared computer can't tell how long something takes, so the time to start is from `docs/performance.md`.
 """
 
 import argparse
@@ -78,15 +79,14 @@ def cell(page: str, row: str, column: str) -> str:
     raise ValueError(f"no table has {row} and {column}")
 
 
-def quality(coverage: Path | None) -> dict[str, float | None]:
+def quality(coverage: Path | None, speed: Path) -> dict[str, float | None]:
     sources = {path: path.read_text() for kind in ("rs", "py") for path in ROOT.glob(f"crates/*/src/**/*.{kind}")}
-    page = PAGE.read_text()
     found: dict[str, float | None] = {"coverage": reached(coverage.read_text()) if coverage else None}
     found["programs"] = sum(tests(ROOT / "tests" / kind) for kind in ("programs", "failures"))
     found["unsafe"] = sum(unsafe(code) for path, code in sources.items() if path.suffix == ".rs")
     found["largest"] = max(len(code.splitlines()) for code in sources.values())
-    found["cycles"] = float(cell(page.split("**Realistic programs**")[1], "`typhon build`", "Cycles"))
-    found["start"] = float(cell(page, "`hello`", "`typhon run`, with compiling").removesuffix(" ms"))
+    found["cycles"] = json.loads(speed.read_text())[-1]["mean"]["large"]["cycles"] if speed.exists() else None
+    found["start"] = float(cell(PAGE.read_text(), "`hello`", "`typhon run`, with compiling").removesuffix(" ms"))
     with tempfile.TemporaryDirectory() as folder:
         hello = Path(folder) / "hello"
         command = [count.TYPHON, "build", ROOT / "tests/speed/small/hello.py", "-o", hello]
@@ -95,11 +95,11 @@ def quality(coverage: Path | None) -> dict[str, float | None]:
     return found
 
 
-def measured(coverage: Path | None) -> Entry:
+def measured(coverage: Path | None, speed: Path) -> Entry:
     command = ["git", "-C", ROOT, "log", "-1", "--abbrev=8", "--format=%h %cs"]
     commit, day = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split()
     progress = {part.name: [part.works, part.all] for part in count.parts()}
-    return {"commit": commit, "date": day, "progress": progress, "quality": quality(coverage)}
+    return {"commit": commit, "date": day, "progress": progress, "quality": quality(coverage, speed)}
 
 
 def shown(key: str, value: float | None) -> str:
@@ -210,7 +210,7 @@ def main() -> None:
     args = parser.parse_args()
     known = args.folder / "metrics.json"
     before = json.loads(known.read_text()) if known.exists() else []
-    entries = [*before, measured(args.coverage)][-KEPT:]
+    entries = [*before, measured(args.coverage, args.folder / "speed.json")][-KEPT:]
     args.folder.mkdir(parents=True, exist_ok=True)
     write(args.folder, entries)
     print(as_text(entries))

@@ -170,8 +170,10 @@ def once(command: list[str], *, is_cold: bool = False, allowed: tuple[int, ...] 
 
 
 def memory(command: list[str]) -> Numbers:
-    """The most memory that a program has on Linux. A process that Python starts begins with Python's own memory, which
+    """The most memory that a program has. On Linux, a process that Python starts begins with Python's own memory, which
     counts for the most it had, so the small `time` stands between them. Without `time`, there is no such number."""
+    if IS_MAC:
+        return {"memory": once(command)[1]["memory"]}
     if not (between := shutil.which("time")):
         return {}
     with tempfile.NamedTemporaryFile("r") as file:
@@ -318,6 +320,7 @@ def computer() -> str:
     if IS_MAC:
         chip, memory = (output(["sysctl", "-n", name]).strip() for name in ("machdep.cpu.brand_string", "hw.memsize"))
         return f"{chip}, {int(memory) >> 30} GB, macOS {platform.mac_ver()[0]}"
-    chip = re.search(r"model name\s*: (.*)", Path("/proc/cpuinfo").read_text())
+    chip = re.search(r"Model name:\s*(.*)", output(["lscpu"]))
     memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    return f"{chip[1] if chip else platform.machine()}, {memory >> 30} GB, Linux {platform.release()}"
+    system = platform.freedesktop_os_release()["PRETTY_NAME"]
+    return f"{chip[1] if chip else platform.machine()}, {memory >> 30} GB, {system}"
