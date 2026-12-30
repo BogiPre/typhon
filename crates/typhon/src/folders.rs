@@ -130,7 +130,7 @@ fn change(text: &str, file: &str, list: usize) -> Option<(Option<usize>, String)
         reader.at += 1;
     }
     reader.expect(')')?;
-    Some((index, whole(folder.trim_start_matches("./"))?))
+    Some((index, entry(&folder)?))
 }
 
 /// Where the block ends that a line with this level of indentation is in.
@@ -146,10 +146,26 @@ fn end_of_block(text: &str, from: usize, level: usize) -> usize {
     lo
 }
 
+/// A folder in `sys.path` as Python's imports see it, which only change its start.
+fn entry(folder: &str) -> Option<String> {
+    let folder = if cfg!(windows) { folder.trim_start_matches(r".\") } else { folder };
+    let whole = whole(folder.trim_start_matches("./"))?;
+    Some(match whole.split_once(":/") {
+        Some((drive, rest)) if cfg!(windows) && drive.len() == 1 => format!(r"{drive}:\{rest}"),
+        _ => whole,
+    })
+}
+
 /// A path from the root on.
 fn whole(path: &str) -> Option<String> {
+    let path = Path::new(path);
     // Windows has a current folder for each drive.
-    let whole = if cfg!(windows) { std::path::absolute(path) } else { std::env::current_dir().map(|it| it.join(path)) };
+    let has_drive = matches!(path.components().next(), Some(Component::Prefix(_)));
+    let whole = if has_drive && !path.has_root() {
+        std::path::absolute(path)
+    } else {
+        std::env::current_dir().map(|folder| folder.join(path))
+    };
     Some(whole.ok()?.to_str()?.to_string())
 }
 
@@ -429,12 +445,13 @@ mod tests {
     #[cfg(windows)]
     fn folders_of_drives_are_known() {
         for (line, wanted) in [
-            ("sys.path.insert(0, 'C:/a/b')", Some(r"C:\a\b")),
+            ("sys.path.insert(0, 'C:/a/b')", Some(r"C:\a/b")),
+            ("sys.path.insert(0, os.path.join('C:/a', '..', 'b'))", Some(r"C:\a\..\b")),
             ("sys.path.insert(0, os.path.abspath('C:/a/./b/../c'))", Some(r"C:\a\c")),
             ("sys.path.insert(0, os.path.dirname('C:/a'))", Some(r"C:\")),
             ("sys.path.insert(0, str(Path('C:/a/b').parents[1]))", Some(r"C:\")),
             ("sys.path.insert(0, os.path.join('C:/a', '/b'))", Some(r"C:\b")),
-            ("sys.path.insert(0, Path('C:/a/b/').as_posix())", Some(r"C:\a\b")),
+            ("sys.path.insert(0, Path('C:/a/b/').as_posix())", Some(r"C:\a/b")),
         ] {
             assert_eq!(folder(line).as_deref(), wanted, "{line}");
         }

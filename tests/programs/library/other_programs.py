@@ -94,7 +94,7 @@ except TimeoutExpired as error:
     print(error, error.cmd, error.timeout, error.output, error.stderr)
 process = Popen(["sleep", "20"])
 try:
-    process.wait(timeout=0.05)
+    process.wait(timeout=0)
 except TimeoutExpired as error:
     print(error)
 print(process.poll())

@@ -68,7 +68,7 @@ class CalledProcessError(SubprocessError):
         return f"Command {self.cmd!r} returned non-zero exit status {self.returncode}."
 
 class TimeoutExpired(SubprocessError):
-    def __init__(self, cmd: object, timeout: float, output: Any = None, stderr: Any = None) -> None:
+    def __init__(self, cmd: object, timeout: int | float, output: Any = None, stderr: Any = None) -> None:
         super().__init__(cmd, timeout)
         self.cmd = cmd
         self.timeout = timeout
@@ -490,7 +490,7 @@ class Popen[T]:
             self.returncode = _result_of(self._process, False)
         return self.returncode
 
-    def wait(self, timeout: float | None = None) -> int:
+    def wait(self, timeout: int | float | None = None) -> int:
         if self.returncode is None:
             if timeout is None:
                 self.returncode = _result_of(self._process, True)
@@ -499,7 +499,7 @@ class Popen[T]:
         code = self.returncode
         return 0 if code is None else code
 
-    def _wait_until(self, end: float, timeout: float) -> None:
+    def _wait_until(self, end: float, timeout: int | float) -> None:
         pause = 0.0005
         while True:
             if self.poll() is not None:
@@ -521,7 +521,7 @@ class Popen[T]:
         self.send_signal(_KILL)
 
     def communicate(
-        self, input: T | None = None, timeout: float | None = None, _place: str = __place__
+        self, input: T | None = None, timeout: int | float | None = None, _place: str = __place__
     ) -> tuple[T, Any]:
         self._exchange_all(None if input is None else self._from(input), timeout)
         out = self._output(0)
@@ -535,7 +535,7 @@ class Popen[T]:
     def _output(self, place: int) -> T | None:
         return self._to(b"".join(self._parts[place])) if (self._out, self._err)[place] is not None else None
 
-    def _exchange_all(self, input: bytes | None, timeout: float | None) -> None:
+    def _exchange_all(self, input: bytes | None, timeout: int | float | None) -> None:
         end = None if timeout is None else time.monotonic() + timeout
         if input is not None:
             if self._input is not None:
@@ -563,7 +563,7 @@ class Popen[T]:
                 pass
 
     # Sends what is there to send while it reads all that comes.
-    def _exchange(self, end: float | None, timeout: float) -> None:
+    def _exchange(self, end: float | None, timeout: int | float) -> None:
         while True:
             sends = self._in
             out = self._out
@@ -734,7 +734,7 @@ def Popen(
 
 def run(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    capture_output: bool = False, timeout: float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
+    capture_output: bool = False, timeout: int | float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: Literal[True], universal_newlines: bool | None = None, encoding: str | None = None,
@@ -764,7 +764,7 @@ def run(
 
 def run(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    capture_output: bool = False, timeout: float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
+    capture_output: bool = False, timeout: int | float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: bool | None = None, encoding: str,
@@ -794,7 +794,7 @@ def run(
 
 def run(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    capture_output: bool = False, timeout: float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
+    capture_output: bool = False, timeout: int | float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: Literal[True], encoding: str | None = None,
@@ -824,7 +824,7 @@ def run(
 
 def run(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    capture_output: bool = False, timeout: float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
+    capture_output: bool = False, timeout: int | float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: bool | None = None, encoding: str | None = None,
@@ -854,7 +854,7 @@ def run(
 
 def run(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: bytes | None = None,
-    capture_output: bool = False, timeout: float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
+    capture_output: bool = False, timeout: int | float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: Literal[False] | None = None, universal_newlines: Literal[False] | None = None,
@@ -884,7 +884,7 @@ def run(
 
 def run(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | bytes | None = None,
-    capture_output: bool = False, timeout: float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
+    capture_output: bool = False, timeout: int | float | None = None, check: bool = False, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: bool | None = None,
@@ -913,7 +913,7 @@ def run(
         done.check_returncode()
     return done
 
-def _finish[T](process: Popen[T], data: bytes | None, timeout: float | None) -> None:
+def _finish[T](process: Popen[T], data: bytes | None, timeout: int | float | None) -> None:
     with process:
         try:
             process._exchange_all(data, timeout)
@@ -931,7 +931,7 @@ def _finish[T](process: Popen[T], data: bytes | None, timeout: float | None) -> 
 
 def check_output(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    timeout: float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
+    timeout: int | float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: Literal[True], universal_newlines: bool | None = None, encoding: str | None = None,
@@ -955,7 +955,7 @@ def check_output(
 
 def check_output(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    timeout: float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
+    timeout: int | float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: bool | None = None, encoding: str,
@@ -979,7 +979,7 @@ def check_output(
 
 def check_output(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    timeout: float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
+    timeout: int | float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: Literal[True], encoding: str | None = None,
@@ -1003,7 +1003,7 @@ def check_output(
 
 def check_output(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | None = None,
-    timeout: float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
+    timeout: int | float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: bool | None = None, encoding: str | None = None,
@@ -1027,7 +1027,7 @@ def check_output(
 
 def check_output(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: bytes | None = None,
-    timeout: float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
+    timeout: int | float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: Literal[False] | None = None, universal_newlines: Literal[False] | None = None,
@@ -1051,7 +1051,7 @@ def check_output(
 
 def check_output(
     args: str | _Path | list[str] | list[_Path] | list[str | _Path] | tuple[str, ...], *, input: str | bytes | None = None,
-    timeout: float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
+    timeout: int | float | None = None, bufsize: int = -1, executable: str | _Path | None = None,
     stdin: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, text: bool | None = None, universal_newlines: bool | None = None,
@@ -1079,7 +1079,7 @@ def call(
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, *,
-    timeout: float | None = None, restore_signals: bool = True,
+    timeout: int | float | None = None, restore_signals: bool = True,
     start_new_session: bool = False, pass_fds: Sequence[int] = (), startupinfo: STARTUPINFO | None = None, creationflags: int = 0,
     umask: int = -1, pipesize: int = -1,
     process_group: int | None = None
@@ -1101,7 +1101,7 @@ def check_call(
     stdin: int | TextIOWrapper | _BufferedFile | None = None, stdout: int | TextIOWrapper | _BufferedFile | None = None,
     stderr: int | TextIOWrapper | _BufferedFile | None = None, preexec_fn: Literal[None] = None, close_fds: bool = True,
     shell: bool = False, cwd: str | _Path | None = None, env: Mapping[str, str] | None = None, *,
-    timeout: float | None = None, restore_signals: bool = True,
+    timeout: int | float | None = None, restore_signals: bool = True,
     start_new_session: bool = False, pass_fds: Sequence[int] = (), startupinfo: STARTUPINFO | None = None, creationflags: int = 0,
     umask: int = -1, pipesize: int = -1,
     process_group: int | None = None

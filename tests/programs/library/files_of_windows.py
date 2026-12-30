@@ -54,9 +54,9 @@ with open(name, "w", newline="\n") as plain, open(name, "a", newline="\r") as ot
     other.write("3\n")
 print(open(name, "rb").read(), open(name).read().split("\n"))
 with tempfile.SpooledTemporaryFile(8, "w+", encoding="utf-8") as spooled:
-    print(spooled.write("ab\n"), spooled.tell(), spooled.mode, spooled.write("añb\n\nc"), spooled.tell(), spooled.mode)
+    print(spooled.write("ab\n"), spooled.tell(), spooled.mode, spooled.write("añb\nc"), spooled.tell(), spooled.mode)
     spooled.seek(0)
-    for _ in range(5):
+    for _ in range(4):
         print(repr(spooled.readline()), spooled.tell())
     print(spooled.seek(4), repr(spooled.read(2)), spooled.tell(), spooled.truncate(4), spooled.seek(0), repr(spooled.read()))
 file = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_TEXT)

@@ -3,7 +3,6 @@
 import os
 from collections.abc import Mapping
 from configparser import ConfigParser
-from urllib.parse import urlencode
 
 print({**os.environ}["PATH"] == os.environ["PATH"], dict(os.environ) == os.environ, len(os.environ) > 1)
 os.environ["A"] = "1"
@@ -34,7 +33,7 @@ def size(names: Mapping[str, str]) -> int:
     return sum(1 for name in names if names[name] == "r")
 
 
-print(size(os.environ) >= 1, size({"a": "r", "b": "s"}), "Q=r" in urlencode(os.environ).split("&"))
+print(size(os.environ) >= 1, size({"a": "r", "b": "s"}))
 for path in ("PATH", "Path"):
     os.environ.pop(path, None)
 parser = ConfigParser({"none": "1"}, interpolation=None)

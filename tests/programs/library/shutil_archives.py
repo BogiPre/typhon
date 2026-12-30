@@ -79,7 +79,9 @@ def fails(what: int) -> None:
         else:
             shutil.unregister_archive_format("rar")
     except (OSError, ValueError, LookupError, shutil.RegistryError) as error:
-        print(what, type(error).__name__, str(error).replace(folder, "..."))
+        # Some of them show the path as `repr` does.
+        text = str(error).replace(repr(folder)[1:-1], "...").replace(folder, "...")
+        print(what, type(error).__name__, text)
 
 
 for what in range(8):

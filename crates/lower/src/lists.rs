@@ -1905,8 +1905,8 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
         self.routine(Routine::SumEnd, &end[..2], Type::Float)
     }
 
-    /// Whether a whole number has room in a `long` of C, if that has fewer bits than ours. As soon
-    /// as a sum or an item has none, CPython doesn't keep track of what rounding loses later.
+    /// Whether a whole number has room in a `long` of C, if that has fewer bits than ours. After a
+    /// start or an item without room, CPython doesn't keep track of what rounding loses.
     fn is_long(&mut self, number: Val) -> Option<Val> {
         if !cfg!(windows) {
             return None;
@@ -1984,10 +1984,10 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
             let is_float = b.emit(Op::Binary(Binary::Or, was_float, is_float), Type::Bool);
             let mut next = vec![next_whole, next, next_lost, is_float];
             for &so_far in keeps_track {
-                next.push([own, next_whole].into_iter().fold(so_far, |all, number| match b.is_long(number) {
-                    Some(is_long) => b.emit(Op::Binary(Binary::And, all, is_long), Type::Bool),
-                    None => all,
-                }));
+                next.push(match b.is_long(own) {
+                    Some(is_long) => b.emit(Op::Binary(Binary::And, so_far, is_long), Type::Bool),
+                    None => so_far,
+                });
             }
             next
         });

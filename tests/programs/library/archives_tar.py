@@ -202,6 +202,6 @@ with tempfile.TemporaryDirectory() as folder:
         tar.addfile(entry("ok"))
     for level in (0, 1, 2):
         with tarfile.open(fileobj=io.BytesIO(bad.getvalue()), errorlevel=level) as tar:
-            print(level, said(lambda: tar.extractall("bad")).replace(root, "ROOT"), sorted(os.listdir("bad")))
+            print(level, said(lambda: tar.extractall("bad")).replace(repr(root)[1:-1], "ROOT"), sorted(os.listdir("bad")))
             print(said(lambda: tar.extract("lost", "bad")), os.path.exists("evil"))
     os.chdir("/")
