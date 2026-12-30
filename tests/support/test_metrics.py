@@ -78,6 +78,13 @@ class Pictures(unittest.TestCase):
             self.assertLessEqual({"Blocks of unsafe code", "–", "3,606 lines", "34.0 KB"}, {*quality})
             self.assertIn("Measured on ARM64 Linux at 12345678, 3 Dec 2026", quality)
 
+    def test_the_table_leads_to_the_programs(self) -> None:
+        self.assertNotIn("speed.md", drawn(entry())["README.md"])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "speed.md").touch()
+            metrics.write(Path(folder), [entry()])
+            self.assertIn("[How fast each program is](speed.md)", (Path(folder) / "README.md").read_text())
+
     def test_light_and_dark_differ_only_in_colors(self) -> None:
         files = drawn(entry())
         for name in ("progress", "quality"):

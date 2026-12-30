@@ -200,7 +200,8 @@ def write(folder: Path, entries: list[Entry]) -> None:
         (folder / f"progress-{mode}.svg").write_text(progress)
         (folder / f"quality-{mode}.svg").write_text(picture("Quality", quality_rows(entries), when, colors))
     (folder / "metrics.json").write_text("[\n" + ",\n".join(map(json.dumps, entries)) + "\n]\n")
-    (folder / "README.md").write_text(as_text(entries))
+    more = "\n[How fast each program is](speed.md)\n" if (folder / "speed.md").exists() else ""
+    (folder / "README.md").write_text(as_text(entries) + more)
 
 
 def main() -> None:
