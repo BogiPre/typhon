@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 414 352"
+  width="414" height="352" role="img">
+<title>Quality</title>
+<style>
+text { font: 15px system-ui, -apple-system, "Segoe UI", "Noto Sans", Arial, sans-serif; fill: #f0f6fc }
+.title { font-size: 17px; font-weight: 600 }
+.number { font-weight: 600; text-anchor: end }
+.of { font-size: 14px; fill: #9198a1; text-anchor: end }
+.note { font-size: 13px; fill: #9198a1 }
+.track { fill: #1c3a5e }
+.line { fill: #3d444d }
+.bar, circle { fill: #338ced }
+polyline { fill: none; stroke: #9198a1; stroke-width: 1.5; stroke-linejoin: round }
+</style>
+<text x="0" y="18" class="title">Quality</text>
+<text x="0" y="56" class="name">Rust code that tests reach</text><text x="390" y="56" class="number">95.2 %</text><polyline points="222.0,51.0 238.0,51.0 254.0,51.0 270.0,51.0 286.0,51.0"/><circle cx="286.0" cy="51.0" r="2"/><rect class="line" y="67.5" width="390" height="1"/>
+<text x="0" y="96" class="name">Tests that match CPython</text><text x="390" y="96" class="number">1,304</text><polyline points="222.0,91.6 238.0,91.6 254.0,91.6 270.0,90.4 286.0,90.4"/><circle cx="286.0" cy="90.4" r="2"/><rect class="line" y="107.5" width="390" height="1"/>
+<text x="0" y="136" class="name">Blocks of unsafe code</text><text x="390" y="136" class="number">283</text><polyline points="222.0,131.0 238.0,131.0 254.0,131.0 270.0,131.0 286.0,131.0"/><circle cx="286.0" cy="131.0" r="2"/><rect class="line" y="147.5" width="390" height="1"/>
+<text x="0" y="176" class="name">Largest file</text><text x="390" y="176" class="number">3,606 lines</text><polyline points="222.0,171.0 238.0,171.0 254.0,171.0 270.0,171.0 286.0,171.0"/><circle cx="286.0" cy="171.0" r="2"/><rect class="line" y="187.5" width="390" height="1"/>
+<text x="0" y="216" class="name">Processor cycles, Rust is 1</text><text x="390" y="216" class="number">1.32</text><polyline points="222.0,211.0 238.0,211.0 254.0,211.0 270.0,211.0 286.0,211.0"/><circle cx="286.0" cy="211.0" r="2"/><rect class="line" y="227.5" width="390" height="1"/>
+<text x="0" y="256" class="name">Compile and run “hello”</text><text x="390" y="256" class="number">9.7 ms</text><polyline points="222.0,251.0 238.0,251.0 254.0,251.0 270.0,251.0 286.0,251.0"/><circle cx="286.0" cy="251.0" r="2"/><rect class="line" y="267.5" width="390" height="1"/>
+<text x="0" y="296" class="name">A finished “hello”</text><text x="390" y="296" class="number">36.6 KB</text><polyline points="222.0,291.0 238.0,291.0 254.0,291.0 270.0,291.0 286.0,291.0"/><circle cx="286.0" cy="291.0" r="2"/><rect class="line" y="307.5" width="390" height="1"/>
+<text x="0" y="334" class="note">Measured at 974dda3a, 30 December 2026</text>
+</svg>
