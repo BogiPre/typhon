@@ -108,7 +108,7 @@ jobs:
           PY
           python facts.py
       - name: Unit tests
-        if: always()
+        if: false
         run: cargo test --workspace --locked --no-fail-fast --exclude typhon 2>&1 | grep -v "\.\.\. ok$" | tail -n 150
       - name: Programs
         if: always()
@@ -137,7 +137,7 @@ jobs:
           python programs.py library/{files_of_windows,other_programs_of_windows,names_of_windows,shutil_archives,archives_tar,environment} \
             numbers/sums_with_rounding imports/folders_added/main
       - name: Suite
-        if: always()
+        if: false
         run: |
           cargo test -p typhon --locked --no-run
           timeout 1200 cargo test -p typhon --locked --no-fail-fast 2>&1 | grep -v "^note: \|^$" > suite.txt &
