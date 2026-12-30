@@ -6,7 +6,7 @@ Two pictures go into this folder, each for a light and a dark page: `progress` s
 `quality` how good Typhon is and how that has changed. `metrics.json` has the numbers, the newest last, and
 `README.md` says them as text, which is also printed. If the folder has a `metrics.json`, its numbers are the ones
 before. `--coverage` is a file with what `coverage.py --json` has printed, and the instructions are from the
-`speed.json` that `tests/speed.py --live` leaves in the folder. Without them, there are no such numbers.
+`speed.json` that `tests/speed.py --live` leaves in the folder for this commit. Without them, there are no such numbers.
 """
 
 import argparse
@@ -82,9 +82,10 @@ def quality(coverage: Path | None, speed: Entry | None) -> dict[str, float | Non
     return found
 
 
-def measured(coverage: Path | None, speed: Entry | None) -> Entry:
+def measured(coverage: Path | None, speeds: list[Entry]) -> Entry:
     command = ["git", "-C", ROOT, "log", "-1", "--abbrev=8", "--format=%h %cs"]
     commit, day = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split()
+    speed = next((each for each in speeds if each["commit"] == commit), None)
     return {
         "commit": commit,
         "date": day,
@@ -207,10 +208,9 @@ def main() -> None:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--coverage", type=Path, metavar="FILE")
     args = parser.parse_args()
-    known = args.folder / "metrics.json"
-    before = json.loads(known.read_text()) if known.exists() else []
-    speed = args.folder / "speed.json"
-    entries = joined(before, measured(args.coverage, json.loads(speed.read_text())[-1] if speed.exists() else None))
+    files = args.folder / "metrics.json", args.folder / "speed.json"
+    before, speeds = (json.loads(file.read_text()) if file.exists() else [] for file in files)
+    entries = joined(before, measured(args.coverage, speeds))
     args.folder.mkdir(parents=True, exist_ok=True)
     write(args.folder, entries)
     print(as_text(entries))

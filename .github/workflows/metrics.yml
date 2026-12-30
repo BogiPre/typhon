@@ -58,10 +58,12 @@ jobs:
           elif [ $? != 2 ]; then # which says that there is no such branch yet
             exit 1
           fi
-      - if: github.event_name != 'pull_request'
-        run: |
+      # A pull request only tries with two programs whether this works, and compares them with nothing.
+      - run: |
           sudo sysctl kernel.perf_event_paranoid=2
-          python3 tests/speed.py --live metrics >> "$GITHUB_STEP_SUMMARY"
+          python3 tests/speed.py --live $LIVE >> "$GITHUB_STEP_SUMMARY"
+        env:
+          LIVE: ${{ github.event_name == 'pull_request' && 'trial sheet fib' || 'metrics' }}
       - if: github.event_name != 'pull_request'
         run: python3 tests/support/coverage.py --json > coverage.json
       - run: python3 tests/support/metrics.py metrics $COVERAGE >> "$GITHUB_STEP_SUMMARY"
