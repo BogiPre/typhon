@@ -30,8 +30,9 @@ MEASURES = {
 }
 # How often a program runs for its instructions and cycles, and how often for its memory.
 RUNS, MEMORY_RUNS = 7, 5
-# A smaller difference is none. The same commit on several computers of GitHub differed by up to 1.1 % in instructions,
-# 0.1 % in those for compiling, 1.8 % in memory, and 13 % in cycles, even on the same processor.
+# By so much more than its runs a number has to differ to be a change. The same commit on several computers of GitHub
+# differed by up to 1.1 % in instructions, 0.1 % in those for compiling, 1.8 % in memory, and 13 % in cycles, even on the
+# same processor.
 LEAST = {"ran": 0.01, "cycles": 0.15, "memory": 0.02, "size": 0.01, "building": 0.01}
 # So many commits stay in the history.
 KEPT = 100
@@ -131,14 +132,14 @@ def git(*args: str) -> str:
 
 
 def moves(before: Values, now: Values, skipped: str = "") -> Moves:
-    """What is different for sure: by more than the runs were apart, both times. One measure can be left out."""
+    """What is different for sure: by `LEAST` more than the runs were apart, both times. One measure can be left out."""
     found: Moves = {}
     for name, values in now.items():
         for measure, (ours, _, spread) in values.items():
             old = before.get(name, {}).get(measure)
             if old and measure != skipped:
                 change = ours / old[0] - 1
-                if abs(change) >= max(LEAST[measure], spread + old[2]):
+                if abs(change) >= LEAST[measure] + spread + old[2]:
                     found.setdefault(name, {})[measure] = round(change, 4)
     return found
 

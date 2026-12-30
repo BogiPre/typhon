@@ -66,6 +66,11 @@ class Comparing(unittest.TestCase):
         self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.8)), {"cycles": 0.2})
         self.assertEqual(self.moves(values(cycles=1.5, apart=0.12), values(cycles=1.8, apart=0.12)), {})
 
+    def test_a_program_with_two_usual_values_did_not_change(self) -> None:
+        # Its runs needed 1.49 or 1.62 MB before, and all of them need one page of 4 KB more than the latter now.
+        before, now = {"memory": [1486848, 1e6, 0.088]}, {"memory": [1622016, 1e6, 0]}
+        self.assertEqual(self.moves(before, now), {})
+
     def test_a_tiny_change_is_none(self) -> None:
         self.assertEqual(self.moves(values(ran=1000), values(ran=1009)), {})
         self.assertEqual(self.moves(values(ran=1000), values(ran=900)), {"ran": -0.1})
