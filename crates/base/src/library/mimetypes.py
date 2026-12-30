@@ -1,4 +1,3 @@
-# Later: MimeTypes.read_windows_registry
 # What kind of data a file has, by the end of its name.
 import os
 import posixpath
@@ -7,7 +6,8 @@ from typing import Iterable
 from urllib.parse import urlparse
 from warnings import _deprecated_here
 
-knownfiles = [
+# Anybody may make files with such names on Windows.
+knownfiles: list[str] = [] if os.name == "nt" else [
     "/etc/mime.types",
     "/etc/httpd/mime.types",
     "/etc/httpd/conf/mime.types",
@@ -70,6 +70,8 @@ _TYPES = (
     "mpe=video/mpeg mpg=video/mpeg ogv=video/ogg mov=video/quicktime qt=video/quicktime webm=video/webm "
     "avi=video/vnd.avi m4v=video/x-m4v wmv=video/x-ms-wmv movie=video/x-sgi-movie"
 )
+
+def SystemText(what: int, number: int) -> str: ...
 
 def _default_types() -> dict[str, str]:
     return {"." + end: kind for end, _, kind in [row.partition("=") for row in _TYPES.split()]}
@@ -175,6 +177,13 @@ class MimeTypes:
         found = self.guess_all_extensions(type, strict)
         return found[0] if found else None
 
+    # What Windows knows about the names of files. Other systems have nothing like that.
+    def read_windows_registry(self, strict: bool = True) -> None:
+        if os.name == "nt":
+            found = SystemText(12, 0).split("\0")
+            for end, kind in zip(found[::2], found[1::2]):
+                self._add(kind, end, strict)
+
     def read(self, filename: str, strict: bool = True) -> None:
         with open(filename, encoding="utf-8") as file:
             self.readfp(file, strict)
@@ -197,6 +206,7 @@ def init(files: list[str] | None = None) -> None:
     names = files or []
     if files is None or not _own:
         _own[:] = [MimeTypes()]
+        _own[0].read_windows_registry()
         names = knownfiles + names
     known = _own[0]
     for name in names:

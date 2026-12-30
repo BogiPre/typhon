@@ -6,6 +6,7 @@ from typing import Any, Callable, Iterable, Iterator, Never, Protocol, cast, fin
 def RefuseLater(allowed: bool, text: str) -> None: ...
 def RefuseValue(allowed: bool, text: str) -> None: ...
 def RefuseZero(allowed: bool, text: str) -> None: ...
+def SysPlatform() -> str: ...
 
 @final
 class _ellipsis:
@@ -477,7 +478,7 @@ class _Viewed:
         if was_seen != (self.views > 0) and isinstance(data, bytearray):
             BytesViews(data, by)
 
-_SIZES_IN_VIEWS = {"B": 1, "H": 2, "I": 4, "L": 8, "Q": 8, "N": 8}
+_SIZES_IN_VIEWS = {"B": 1, "H": 2, "I": 4, "L": 4 if SysPlatform() == "win32" else 8, "Q": 8, "N": 8}
 
 class _HasBuffer(Protocol):
     def __buffer__(self, flags: int, /) -> memoryview: ...

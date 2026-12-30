@@ -1880,11 +1880,12 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
     /// The same for floats. Without any, and without a start, Python's answer is an `int`.
     fn sum_floats(&mut self, source: &Source, start: Option<Val>, plain: Option<u32>) -> Val {
         let has_start = self.constant(crate::Constant::Bool(start.is_some()));
+        let keeps_track = start.and_then(|start| self.is_long(start));
         let start = match start {
             Some(start) => self.float(start),
             None => self.constant(crate::Constant::Float(0.0)),
         };
-        if let (&Source::List(list), None) = (source, plain) {
+        if let (&Source::List(list), None, None) = (source, plain, keeps_track) {
             if self.f.op(has_start) == Op::Bool(false) {
                 let length = self.part(Part::Length, list);
                 let is_float = self.answer(length, true);
@@ -1902,7 +1903,26 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
         if self.f.op(has_start) == Op::Bool(false) {
             self.check(end[2], Failure::EmptySum);
         }
-        self.routine(Routine::SumEnd, &end[..2], Type::Float)
+        self.end_of_sum(end[0], end[1], keeps_track)
+    }
+
+    /// Whether a whole number has room in a `long` of C, if that has fewer bits than ours. As soon
+    /// as a sum or an item has none, CPython doesn't keep track of what rounding loses later.
+    fn is_long(&mut self, number: Val) -> Option<Val> {
+        if !cfg!(windows) || self.f.ty(number) == Type::Float {
+            return None;
+        }
+        let number = self.widen(number);
+        let (least, most) = (self.int(i32::MIN.into()), self.int(i32::MAX.into()));
+        let (low, high) = (self.compare_ints(Order::Ge, number, least), self.compare_ints(Order::Le, number, most));
+        Some(self.emit(Op::Binary(Binary::And, low, high), Type::Bool))
+    }
+
+    /// Adds what rounding has lost to a sum, unless CPython doesn't keep track of that.
+    fn end_of_sum(&mut self, sum: Val, lost: Val, keeps_track: Option<Val>) -> Val {
+        let nothing = self.constant(crate::Constant::Float(0.0));
+        let lost = keeps_track.map_or(lost, |keeps| self.emit(Op::Select(keeps, lost, nothing), Type::Float));
+        self.routine(Routine::SumEnd, &[sum, lost], Type::Float)
     }
 
     /// One more item of a sum of floats. Keeps track of what rounding loses, as Python does.
@@ -1929,9 +1949,12 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
             Some(start) => whole = self.widen(start),
             None => {}
         }
-        let first = [whole, sum, nothing, is_float];
+        let keeps_track = self.is_long(whole);
+        let first: Vec<Val> = [whole, sum, nothing, is_float].into_iter().chain(keeps_track).collect();
         let end = self.go_over(source, &first, &Mutations::default(), &mut |b, item, _, state| {
-            let &[whole, sum, lost, was_float] = state else { unreachable!("it starts with four") };
+            let &[whole, sum, lost, was_float, ref keeps_track @ ..] = state else {
+                unreachable!("it starts with four")
+            };
             let found = b.tag(item);
             let types = b.choices(b.f.ty(item)).expect("it is a union");
             let (mut own, mut value, mut is_float) = (b.int(0), nothing, b.constant(crate::Constant::Bool(false)));
@@ -1957,15 +1980,24 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
             let [next, next_lost] = b.add_float(sum, lost, value);
             let next = b.emit(Op::Select(was_float, next, first), Type::Float);
             let next_lost = b.emit(Op::Select(was_float, next_lost, lost), Type::Float);
-            vec![next_whole, next, next_lost, b.emit(Op::Binary(Binary::Or, was_float, is_float), Type::Bool)]
+            let is_float = b.emit(Op::Binary(Binary::Or, was_float, is_float), Type::Bool);
+            let mut next = vec![next_whole, next, next_lost, is_float];
+            for &so_far in keeps_track {
+                next.push([own, next_whole].into_iter().fold(so_far, |all, number| {
+                    let is_long = b.is_long(number).expect("this system has it");
+                    b.emit(Op::Binary(Binary::And, all, is_long), Type::Bool)
+                }));
+            }
+            next
         });
+        let keeps_track = end.get(4).copied();
         if !matches!(wanted, Type::Value(_)) {
             // The items are an `int` or a `bool`, or it starts with a `float`.
             let is_whole = wanted == Type::Int;
-            return if is_whole { end[0] } else { self.routine(Routine::SumEnd, &end[1..3], Type::Float) };
+            return if is_whole { end[0] } else { self.end_of_sum(end[1], end[2], keeps_track) };
         }
         let as_float = |b: &mut Self| {
-            let sum = b.routine(Routine::SumEnd, &end[1..3], Type::Float);
+            let sum = b.end_of_sum(end[1], end[2], keeps_track);
             b.fit(sum, wanted)
         };
         self.either(end[3], as_float, |b| b.fit(end[0], wanted))

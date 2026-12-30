@@ -1,6 +1,7 @@
 //! Source files and places in them.
 
 use std::ops::Range;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
 
@@ -37,12 +38,35 @@ impl Span {
 /// Systems have different signals.
 const SIGNALS: &str = if cfg!(target_os = "macos") {
     include_str!("library/signals/macos.py")
+} else if cfg!(windows) {
+    include_str!("library/signals/windows.py")
 } else {
     include_str!("library/signals/linux.py")
 };
 
+/// They also have other numbers for failures.
+const ERRNO: &str =
+    if cfg!(windows) { include_str!("library/errno/windows.py") } else { include_str!("library/errno/unix.py") };
+
+/// Only some have users and groups that Python knows.
+const ACCOUNTS: &str =
+    if cfg!(windows) { include_str!("library/accounts/windows.py") } else { include_str!("library/accounts/unix.py") };
+
+/// How other programs start.
+const PROGRAMS: &str =
+    if cfg!(windows) { include_str!("library/programs/windows.py") } else { include_str!("library/programs/unix.py") };
+
+/// What the files of the library call the systems that have something this one doesn't.
+const OTHER_SYSTEMS: &[&str] = if cfg!(target_os = "macos") {
+    &["Linux", "Windows"]
+} else if cfg!(windows) {
+    &["macOS", "Linux", "Unix"]
+} else {
+    &["macOS", "Windows"]
+};
+
 /// What Python brings along and is easiest to say in Python. A program only gets what it uses.
-const LIBRARY: [(&str, &str); 195] = [
+const LIBRARY: [(&str, &str); 200] = [
     ("builtins", include_str!("library/builtins.py")),
     ("io", include_str!("library/io.py")),
     // Nobody can import this one.
@@ -84,6 +108,7 @@ const LIBRARY: [(&str, &str); 195] = [
     ("email.policy", include_str!("library/email/policy.py")),
     ("email.quoprimime", include_str!("library/email/quoprimime.py")),
     ("email.utils", include_str!("library/email/utils.py")),
+    ("builtins.environ", include_str!("library/environ.py")),
     ("sys", include_str!("library/sys.py")),
     ("collections", include_str!("library/collections.py")),
     ("collections.abc", include_str!("library/collections/abc.py")),
@@ -98,6 +123,9 @@ const LIBRARY: [(&str, &str); 195] = [
     ("atexit", include_str!("library/atexit.py")),
     ("builtins.system", include_str!("library/system.py")),
     ("builtins.signals", SIGNALS),
+    ("builtins.accounts", ACCOUNTS),
+    ("builtins.programs", PROGRAMS),
+    ("builtins.languages", include_str!("library/languages.py")),
     ("builtins.moments", include_str!("library/moments.py")),
     ("builtins.contexts", include_str!("library/contexts.py")),
     ("builtins.abstract", include_str!("library/abstract.py")),
@@ -146,7 +174,7 @@ const LIBRARY: [(&str, &str); 195] = [
     ("http", include_str!("library/http.py")),
     ("ipaddress", include_str!("library/ipaddress.py")),
     ("itertools", include_str!("library/itertools.py")),
-    ("errno", include_str!("library/errno.py")),
+    ("errno", ERRNO),
     ("json", include_str!("library/json.py")),
     ("cmath", include_str!("library/cmath.py")),
     ("keyword", include_str!("library/keyword.py")),
@@ -157,17 +185,18 @@ const LIBRARY: [(&str, &str); 195] = [
     ("lzma", include_str!("library/lzma.py")),
     ("math", include_str!("library/math.py")),
     ("mimetypes", include_str!("library/mimetypes.py")),
+    ("msvcrt", include_str!("library/msvcrt.py")),
     ("netrc", include_str!("library/netrc.py")),
     ("ntpath", include_str!("library/ntpath.py")),
     ("numbers", include_str!("library/numbers.py")),
     ("os", include_str!("library/os.py")),
-    ("os.path", include_str!("library/os/path.py")),
     ("pathlib", include_str!("library/pathlib.py")),
     ("pickle", include_str!("library/pickle.py")),
     ("platform", include_str!("library/platform.py")),
     ("pdb", include_str!("library/pdb.py")),
     ("plistlib", include_str!("library/plistlib.py")),
     ("posix", include_str!("library/posix.py")),
+    ("posixpath", include_str!("library/posixpath.py")),
     ("pprint", include_str!("library/pprint.py")),
     ("pwd", include_str!("library/pwd.py")),
     ("pyexpat", include_str!("library/pyexpat.py")),
@@ -241,13 +270,16 @@ const LIBRARY: [(&str, &str); 195] = [
     ("zoneinfo", include_str!("library/zoneinfo.py")),
 ];
 
+/// The module for the paths of this system, which programs know as `os.path`.
+pub const OWN_PATHS: &str = if cfg!(windows) { "ntpath" } else { "posixpath" };
+
 /// Modules of the library that are the same as another one.
 const SAME: &[(&str, &str)] = &[
     ("compression.bz2", "bz2"),
     ("compression.gzip", "gzip"),
     ("compression.lzma", "lzma"),
     ("compression.zlib", "zlib"),
-    ("posixpath", "os.path"),
+    ("os.path", OWN_PATHS),
     ("xml.parsers.expat", "pyexpat"),
     ("xml.parsers.expat.errors", "pyexpat.errors"),
     ("xml.parsers.expat.model", "pyexpat.model"),
@@ -895,17 +927,15 @@ impl Source {
     /// The full path of a file, as `__file__` gives it.
     pub fn full_path(&self, file: usize) -> String {
         let path = &self.files[file].path;
-        if file != Source::MAIN
-            && let Ok(path) = std::fs::canonicalize(path)
-        {
-            return path.to_string_lossy().into_owned();
-        }
-        match std::env::current_dir() {
-            Ok(folder) if !path.starts_with('/') => {
-                format!("{}/{}", folder.display(), path.strip_prefix("./").unwrap_or(path))
-            }
-            _ => path.clone(),
-        }
+        let is_main = file == Source::MAIN;
+        // Only modules of a program on Unix get the real names of their folders.
+        let found = match () {
+            _ if is_main && Path::new(path).is_absolute() => return path.clone(),
+            _ if cfg!(windows) => std::path::absolute(path),
+            _ if is_main => std::env::current_dir().map(|folder| folder.join(path.strip_prefix("./").unwrap_or(path))),
+            _ => std::fs::canonicalize(path),
+        };
+        found.map_or_else(|_| path.clone(), |path| path.to_string_lossy().into_owned())
     }
 
     pub fn path(&self) -> &str {
@@ -937,12 +967,14 @@ impl Source {
     /// Whether Python has something in a file of the library, and Typhon doesn't. Such a file
     /// starts with a list, where `f(x)` is the parameter `x` of `f`.
     pub fn is_later(&self, file: usize, name: &str) -> bool {
-        Source::is_library(file) && self.listed(file, "Later").any(|later| later == name)
+        let kinds: &[&str] = if cfg!(windows) { &["Later", "Later on Windows"] } else { &["Later"] };
+        Source::is_library(file) && kinds.iter().any(|kind| self.listed(file, kind).any(|later| later == name))
     }
 
-    /// What a file of the library has that Python only knows on another system.
+    /// What a file of the library has that Python only knows on another system. If all of it is
+    /// from there, that is the name of the module.
     pub fn of_other_system(&self, file: usize) -> impl Iterator<Item = &str> {
-        self.listed(file, if cfg!(target_os = "macos") { "Linux" } else { "macOS" })
+        OTHER_SYSTEMS.iter().flat_map(move |system| self.listed(file, system))
     }
 
     /// The names after `# kind:` in the first lines of a file.

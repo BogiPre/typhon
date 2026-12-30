@@ -1,9 +1,8 @@
 # Later: AREGTYPE BLOCKSIZE CONTTYPE EOFHeaderError EmptyHeaderError GNUTYPE_LONGLINK GNUTYPE_LONGNAME GNUTYPE_SPARSE GNU_MAGIC GNU_TYPES InvalidHeaderError LENGTH_LINK LENGTH_NAME LENGTH_PREFIX NUL PAX_FIELDS PAX_NAME_FIELDS PAX_NUMBER_FIELDS POSIX_MAGIC RECORDSIZE REGULAR_TYPES SOLARIS_XHDTYPE SUPPORTED_TYPES SubsequentHeaderError TruncatedHeaderError XGLTYPE XHDTYPE calc_chksums itn main nti nts stn TarFile.OPEN_METH TarFile.bz2open TarFile.chmod TarFile.extraction_filter TarFile.fileobject TarFile.gzopen TarFile.makedev TarFile.makedir TarFile.makefifo TarFile.makefile TarFile.makelink TarFile.makelink_with_filter TarFile.makeunknown TarFile.tarinfo TarFile.taropen TarFile.utime TarFile.xzopen TarFile.zstopen TarInfo.create_gnu_header TarInfo.create_pax_global_header TarInfo.create_pax_header TarInfo.create_ustar_header TarInfo.frombuf TarInfo.fromtarfile TarInfo.get_info TarInfo.sparse TarInfo.tarfile ExFileObject.detach ExFileObject.peek ExFileObject.read1 ExFileObject.readinto ExFileObject.readinto1 ExFileObject.raw
 # Archives in the format of tar, also packed ones.
-import grp
 import os
-import pwd
 import zlib
+from builtins.accounts import _give, _gives_files, _name_of_group, _name_of_user
 from bz2 import BZ2Compressor, BZ2Decompressor, BZ2File
 from gzip import BadGzipFile, GzipFile
 from io import BufferedIOBase, _BufferedFile, _MadeFile, _opened, open as _open_file
@@ -1055,14 +1054,8 @@ class TarFile:
         entry.mode = found.st_mode
         entry._owner = (found.st_uid, found.st_gid)
         entry.mtime = found.st_mtime
-        try:
-            entry.uname = pwd.getpwuid(found.st_uid).pw_name
-        except KeyError:
-            pass
-        try:
-            entry.gname = grp.getgrgid(found.st_gid).gr_name
-        except KeyError:
-            pass
+        entry.uname = _name_of_user(found.st_uid)
+        entry.gname = _name_of_group(found.st_gid)
         return entry
 
     def add(
@@ -1320,24 +1313,12 @@ class TarFile:
         except OSError:
             raise ExtractError("could not change modification time") from None
 
-    # Only the administrator can give a file to somebody else.
     def chown(self, tarinfo: TarInfo, targetpath: str, numeric_owner: bool) -> None:
-        if os.geteuid() != 0 or not tarinfo._has_owner:
+        if not _gives_files() or not tarinfo._has_owner:
             return
-        uid, gid = tarinfo._owner
-        if not numeric_owner:
-            try:
-                if tarinfo.gname:
-                    gid = grp.getgrnam(tarinfo.gname).gr_gid
-            except KeyError:
-                pass
-            try:
-                if tarinfo.uname:
-                    uid = pwd.getpwnam(tarinfo.uname).pw_uid
-            except KeyError:
-                pass
+        names = ("", "") if numeric_owner else (tarinfo.uname, tarinfo.gname)
         try:
-            os.lchown(targetpath, uid, gid)
+            _give(targetpath, names[0], names[1], tarinfo._owner)
         except OSError:
             raise ExtractError("could not change owner") from None
 

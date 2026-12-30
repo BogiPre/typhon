@@ -2,13 +2,17 @@
 # What a shell can do with files.
 import os
 import sys
+from builtins.system import _failure
 from collections.abc import Callable
 from fnmatch import fnmatch
-from os.path import basename, exists, isdir, islink, join, realpath, samefile
+from os.path import basename, exists, isdir, isjunction, islink, join, realpath, samefile
 from typing import StrPath
 def OsChange(path: str, what: int, mode: int) -> None: ...
 def OsCopy(source: str, target: str) -> None: ...
 def RefuseLater(allowed: bool, text: str) -> None: ...
+
+_WINDOWS = os.name == "nt"
+_ENDS = ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
 
 class Error(OSError): pass
 class SameFileError(Error): pass
@@ -129,14 +133,16 @@ def _copy_tree(src: str, dst: StrPath, symlinks: bool, ignore: Callable[[str, li
 def rmtree[P](path: P, ignore_errors: bool = False) -> None:
     try:
         _remove_tree(path, ignore_errors)
-    except FileNotFoundError:
-        raise FileNotFoundError(f"[Errno 2] No such file or directory: {path!r}") from None
-    except NotADirectoryError:
-        raise NotADirectoryError(f"[Errno 20] Not a directory: {path!r}") from None
+    except (FileNotFoundError, NotADirectoryError) as error:
+        if _WINDOWS:
+            raise
+        raise _failure(error.errno or 0, repr(path)) from None
 
 def _remove_tree(path: StrPath, ignore_errors: bool) -> None:
     try:
-        if islink(path):
+        if _WINDOWS:
+            os.lstat(path)
+        if islink(path) or isjunction(path):
             raise OSError("Cannot call rmtree on a symbolic link")
         folders = [path]
         for folder in folders:
@@ -147,7 +153,7 @@ def _remove_tree(path: StrPath, ignore_errors: bool) -> None:
                     raise
                 continue
             for entry in entries:
-                if entry.is_dir(follow_symlinks=False):
+                if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
                     folders.append(entry.path)
                 else:
                     _remove(entry.path, 4, ignore_errors)
@@ -171,7 +177,7 @@ def move[D](src: StrPath, dst: D) -> D | str:
         _move(src, dst, dst)
         return dst
     RefuseLater(not _is_same(src, dst) or islink(src), "moving a folder to where it is is not supported yet")
-    path = join(dst, basename(src.rstrip("/")))
+    path = join(dst, basename(src.rstrip("/" + os.sep)))
     if exists(path):
         raise Error(f"Destination path '{path}' already exists")
     _move(src, path, dst)
@@ -185,7 +191,7 @@ def _move(src: str, path: StrPath, dst: StrPath) -> None:
             os.symlink(os.readlink(src), path)
             os.unlink(src)
         elif isdir(src):
-            if (realpath(dst).rstrip("/") + "/").startswith(realpath(src).rstrip("/") + "/"):
+            if (realpath(dst).rstrip(os.sep) + os.sep).startswith(realpath(src).rstrip(os.sep) + os.sep):
                 raise Error(f"Cannot move a directory '{src}' into itself '{dst}'.")
             if sys.platform == "darwin" and not os.access(src, os.W_OK) and os.listdir(src):
                 raise PermissionError(f"Cannot move the non-empty directory '{src}': "
@@ -202,13 +208,23 @@ def which(cmd: StrPath, mode: int = 1, path: StrPath | None = None) -> str | Non
         folders = [folder]
     else:
         if path is None:
-            path = os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin" if sys.platform == "darwin" else "/bin:/usr/bin")
-        folders = path.split(":") if path else []
+            path = os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin" if sys.platform == "darwin" else os.defpath)
+        folders = path.split(os.pathsep) if path else []
+        if folders and _WINDOWS and not (mode & os.X_OK and "NoDefaultCurrentDirectoryInExePath" in os.environ):
+            folders.insert(0, os.curdir)
+    names = _commands(name, mode) if _WINDOWS else [name]
     for folder in folders:
-        file = join(folder, name)
-        if exists(file) and os.access(file, mode) and not isdir(file):
-            return file
+        for name in names:
+            file = join(folder, name)
+            if exists(file) and os.access(file, mode) and not isdir(file):
+                return file
     return None
+
+# The files that Windows starts for a command, which can leave out how their names end.
+def _commands(name: str, mode: int) -> list[str]:
+    ends = [end.rstrip(".") for end in (os.environ.get("PATHEXT") or _ENDS).split(os.pathsep) if end]
+    is_whole = not mode & os.X_OK or any([name.upper().endswith(end.upper()) for end in ends])
+    return ([name] if is_whole else []) + [name + end for end in ends]
 
 def _size_in(name: str) -> int:
     try:

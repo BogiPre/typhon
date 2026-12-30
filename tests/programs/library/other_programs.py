@@ -1,3 +1,4 @@
+# Only on Unix: it starts the programs that every Unix has.
 """Runs other programs and talks to them."""
 
 import os
@@ -147,3 +148,14 @@ text = out.decode().strip()
 print(text.upper(), [int(x, 16) for x in text.split()])
 subprocess.Popen(["cat"], stdin=subprocess.PIPE).communicate(b"only in\n")
 print(subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE).communicate(b"in\n")[0])
+
+reads, writes = os.pipe()
+print(subprocess.run(["sh", "-c", f"echo passed >&{writes}"], pass_fds=(writes,)).returncode, os.read(reads, 100))
+for run in (
+    lambda: subprocess.run(["true"], pass_fds=(99,)), lambda: subprocess.run(["true"], pass_fds=(-1,)),
+    lambda: subprocess.run(["true"], creationflags=1), lambda: os.system("a\0b"),
+):
+    try:
+        run()
+    except (OSError, ValueError) as error:
+        print(type(error).__name__, error)

@@ -1,7 +1,13 @@
-# Later: altsep chflags chroot confstr ctermid device_encoding environb execl execle execlp execlpe execv execve execvp execvpe fchdir fchmod fchown forkpty fwalk get_blocking getcwdb getenvb getgroups getloadavg getpriority lockf mknod PathLike pathconf posix_spawn posix_spawnp pread pwrite readv reload_environ sendfile set_blocking setegid seteuid setgid setgroups setpriority setuid spawnl spawnv statvfs sync sysconf tcgetpgrp times writev SEEK_DATA SEEK_HOLE WIFCONTINUED WIFSTOPPED WSTOPSIG WCOREDUMP popen putenv unsetenv
+# Later: P_NOWAIT P_NOWAITO P_WAIT TMP_MAX chflags chroot confstr ctermid device_encoding environb execl execle execlp execlpe execv execve execvp execvpe fchdir fchmod fchown forkpty fwalk get_blocking getcwdb getenvb getgroups getloadavg getpriority lockf mknod PathLike pathconf posix_spawn posix_spawnp pread pwrite readv reload_environ sendfile set_blocking setegid seteuid setgid setgroups setpriority setuid spawnl spawnv statvfs sync sysconf tcgetpgrp times writev SEEK_DATA SEEK_HOLE WIFCONTINUED WIFSTOPPED WSTOPSIG WCOREDUMP popen process_cpu_count putenv readinto spawnle spawnve unsetenv
+# Later on Windows: P_DETACH P_OVERLAY add_dll_directory get_handle_inheritable listdrives listmounts listvolumes set_handle_inheritable startfile
+# Windows: O_BINARY O_NOINHERIT O_RANDOM O_SEQUENTIAL O_SHORT_LIVED O_TEMPORARY O_TEXT P_DETACH P_OVERLAY add_dll_directory get_handle_inheritable listdrives listmounts listvolumes set_handle_inheritable startfile
+# Unix: EX_CANTCREAT EX_CONFIG EX_DATAERR EX_IOERR EX_NOHOST EX_NOINPUT EX_NOPERM EX_NOUSER EX_OSERR EX_OSFILE EX_PROTOCOL EX_SOFTWARE EX_TEMPFAIL EX_UNAVAILABLE EX_USAGE O_CLOEXEC O_NOCTTY O_NONBLOCK SEEK_DATA SEEK_HOLE WCOREDUMP WEXITSTATUS WIFCONTINUED WIFEXITED WIFSIGNALED WIFSTOPPED WNOHANG WSTOPSIG WTERMSIG WUNTRACED chflags chown chroot confstr ctermid environb fchdir fchown fork forkpty fwalk getegid getenvb geteuid getgid getgroups getloadavg getpgid getpgrp getpriority getsid getuid grantpt killpg lchown lockf mkfifo mknod nice openpty pathconf posix_openpt posix_spawn posix_spawnp pread ptsname pwrite readv sendfile setegid seteuid setgid setgroups setpgid setpriority setsid setuid statvfs sync sysconf tcgetpgrp ttyname uname unlockpt wait writev
+from builtins.environ import environ
 from builtins.system import _call, _exit_code, _failure, _goes_on, _pipe, _read_part, _wake, _write_part
 from io import BufferedRandom, BufferedReader, BufferedWriter, TextIOWrapper, open as _open
-from os.path import _environ, _seconds, join, split, exists, isdir, isfile, islink
+from genericpath import _seconds
+from os.path import altsep, curdir, defpath, devnull, exists, extsep, isdir, isfile, isjunction, islink, join, pardir, pathsep
+from os.path import sep, split
 from typing import Iterator, Literal, NamedTuple, StrPath
 def OsChange(path: str, what: int, mode: int) -> None: ...
 def OsAccess(path: str, mode: int) -> bool: ...
@@ -26,15 +32,9 @@ def ProcessStart(paths: str, arguments: str, folder: str, environment: str, numb
 def SystemSeek(file: int, offset: int, whence: int) -> int: ...
 def SystemText(what: int, number: int) -> str: ...
 
-name = "posix"
-linesep = "\n"
-curdir = "."
-pardir = ".."
-extsep = "."
-sep = "/"
-pathsep = ":"
-defpath = "/bin:/usr/bin"
-devnull = "/dev/null"
+_system = SysPlatform()
+name = "nt" if _system == "win32" else "posix"
+linesep = "\r\n" if name == "nt" else "\n"
 F_OK = 0
 R_OK = 4
 W_OK = 2
@@ -42,19 +42,29 @@ X_OK = 1
 SEEK_SET = 0
 SEEK_CUR = 1
 SEEK_END = 2
-environ: dict[str, str] = _environ
 error = OSError
-_is_mac = SysPlatform() == "darwin"
+
+# A number that isn't the same on all systems.
+def _here(mac: int, linux: int, windows: int) -> int:
+    return windows if _system == "win32" else mac if _system == "darwin" else linux
+
 O_RDONLY = 0
 O_WRONLY = 1
 O_RDWR = 2
-O_APPEND = 0x8 if _is_mac else 0o2000
-O_CREAT = 0x200 if _is_mac else 0o100
-O_TRUNC = 0x400 if _is_mac else 0o1000
-O_EXCL = 0x800 if _is_mac else 0o200
-O_NONBLOCK = 0x4 if _is_mac else 0o4000
-O_CLOEXEC = 0x1000000 if _is_mac else 0o2000000
-O_NOCTTY = 0x20000 if _is_mac else 0o400
+O_APPEND = _here(0x8, 0o2000, 0x8)
+O_CREAT = _here(0x200, 0o100, 0x100)
+O_TRUNC = _here(0x400, 0o1000, 0x200)
+O_EXCL = _here(0x800, 0o200, 0x400)
+O_NONBLOCK = _here(0x4, 0o4000, 0)
+O_CLOEXEC = _here(0x1000000, 0o2000000, 0)
+O_NOCTTY = _here(0x20000, 0o400, 0)
+O_RANDOM = 0x10
+O_SEQUENTIAL = 0x20
+O_TEMPORARY = 0x40
+O_NOINHERIT = 0x80
+O_SHORT_LIVED = 0x1000
+O_TEXT = 0x4000
+O_BINARY = 0x8000
 EX_OK = 0
 EX_USAGE = 64
 EX_DATAERR = 65
@@ -126,7 +136,7 @@ def listdir(path: StrPath | None = None) -> list[str]:
     return names.split("\0") if names else []
 
 def symlink(src: StrPath, dst: StrPath, target_is_directory: bool = False) -> None:
-    OsMove(src, dst, 2)
+    OsMove(src, dst, 4 if target_is_directory else 2)
 
 def link(src: StrPath, dst: StrPath) -> None:
     OsMove(src, dst, 3)
@@ -230,6 +240,9 @@ class DirEntry:
 
     def is_symlink(self) -> bool:
         return self._kind == "l" or self._kind == "?" and islink(self.path)
+
+    def is_junction(self) -> bool:
+        return isjunction(self.path)
 
     def is_dir(self, *, follow_symlinks: bool = True) -> bool:
         if self._kind in "df":
@@ -534,6 +547,8 @@ def wait() -> tuple[int, int]:
     return waitpid(-1, 0)
 
 def waitstatus_to_exitcode(status: int) -> int:
+    if name == "nt":
+        return status // 256
     if status % 256 == 127:
         raise ValueError(f"process stopped by delivery of signal {status // 256 % 256}")
     return _exit_code(status)
@@ -595,9 +610,22 @@ def _exit(status: int) -> None:
     ProcessLeave(status)
 
 def abort() -> None:
+    if name == "nt":
+        # How Windows says that a program gave up.
+        ProcessLeave(-1073740791)
     _call(4, getpid(), 6)
 
 def system(command: str) -> int:
+    if "\0" in command:
+        raise ValueError(f"embedded null {'character' if name == 'nt' else 'byte'}")
+    if name == "nt":
+        shell = environ.get("COMSPEC", "cmd.exe")
+        process = ProcessStart(shell, f"{shell} /c {command}", "", "", "-1 -1 -1 0 0 0 0")
+        if process < 0:
+            raise _failure(LastFailure())
+        code = _call(51, process, -1)
+        _call(54, process)
+        return code - (code >> 31 << 32)
     process = ProcessStart("/bin/sh", f"sh\0-c\0{command}", "", "", "-1 -1 -1 0 0 -1 -1 1")
     if process < 0:
         raise _failure(LastFailure())

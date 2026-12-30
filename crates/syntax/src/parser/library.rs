@@ -141,6 +141,7 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("__reversed__()", "_reversed _Iterator _reversed_of"),
     ("fromkeys", "_dict_fromkeys"),
     ("UserDict", "_dict_of _update_by_keys"),
+    ("environ", "_dict_of _update_by_keys keys"),
     ("Weak", "_dict_of _update_by_keys"),
     ("type(", "_text_of_type"),
     ("__class__", "_text_of_type"),
@@ -437,6 +438,17 @@ impl Parser<'_> {
             }
             at += 1;
         }
+        // Classes don't have what is only there on another system.
+        let elsewhere: Vec<(usize, &str, &str)> = (read.iter())
+            .flat_map(|&file| source.of_other_system(file).map(move |name| (file, name)))
+            .filter_map(|(file, name)| name.split_once('.').map(|(class, member)| (file, class, member)))
+            .collect();
+        let is_here = |part: &Part| match part.class {
+            Some(class) if !elsewhere.is_empty() => {
+                !elsewhere.contains(&(part.file, all[class].names[0], part.names[0]))
+            }
+            _ => true,
+        };
         let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
         // Most words are none of these. A few bits of each are enough to see that.
         let mut hints = [0u64; 64];
@@ -445,7 +457,7 @@ impl Parser<'_> {
             let mixed = bytes[0] as usize * 31 + bytes[bytes.len() - 1] as usize * 7 + bytes.len();
             (mixed / 64 % 64, 1u64 << (mixed % 64))
         };
-        for (index, part) in all.iter().enumerate() {
+        for (index, part) in all.iter().enumerate().filter(|(_, part)| is_here(part)) {
             // Everybody calls a method of `bytes` by another name.
             let methods = part.names.iter().filter(|_| part.file == Source::BYTES).filter_map(|name| method(name));
             for name in part.names.iter().copied().chain(methods.map(|(_, name)| name)) {

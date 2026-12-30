@@ -1,0 +1,702 @@
+//! Files and folders.
+
+use super::*;
+use core::ffi::CStr;
+
+const READ_ONLY: u32 = 0x1;
+const FOLDER: u32 = 0x10;
+const LEADS_ELSEWHERE: u32 = 0x400;
+/// What [`GetFileAttributesW`] returns after a failure.
+const NO_ATTRIBUTES: u32 = u32::MAX;
+
+/// The kinds of files that lead elsewhere.
+const LINK: u32 = 0xA000_000C;
+const JUNCTION: u32 = 0xA000_0003;
+
+const READ_ATTRIBUTES: u32 = 0x80;
+const WRITE_ATTRIBUTES: u32 = 0x100;
+const READ: u32 = 0x8000_0000;
+const OPEN_EXISTING: u32 = 3;
+const ALSO_FOLDERS: u32 = 0x0200_0000;
+const LINK_ITSELF: u32 = 0x0020_0000;
+
+/// A kind of open file.
+const ON_DISK: u32 = 1;
+const DEVICE: u32 = 2;
+const PIPE: u32 = 3;
+
+/// What a folder says about one of its files.
+#[repr(C)]
+struct Found {
+    attributes: u32,
+    made: [u32; 2],
+    read: [u32; 2],
+    changed: [u32; 2],
+    size: [u32; 2],
+    kind: u32,
+    other: u32,
+    name: [u16; 260],
+    short_name: [u16; 14],
+}
+
+const NOTHING_FOUND: Found = Found {
+    attributes: 0,
+    made: [0; 2],
+    read: [0; 2],
+    changed: [0; 2],
+    size: [0; 2],
+    kind: 0,
+    other: 0,
+    name: [0; 260],
+    short_name: [0; 14],
+};
+
+/// What an open file says about itself.
+#[repr(C)]
+#[derive(Default)]
+struct Known {
+    attributes: u32,
+    made: [u32; 2],
+    read: [u32; 2],
+    changed: [u32; 2],
+    disk: u32,
+    size: [u32; 2],
+    names: u32,
+    number: [u32; 2],
+}
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn CreateFileW(
+        path: *const u16,
+        access: u32,
+        shared: u32,
+        security: *const c_void,
+        how: u32,
+        flags: u32,
+        like: Handle,
+    ) -> Handle;
+    safe fn CloseHandle(handle: Handle) -> c_int;
+    safe fn GetFileType(file: Handle) -> u32;
+    safe fn GetFileInformationByHandle(file: Handle, known: &mut Known) -> c_int;
+    safe fn GetFinalPathNameByHandleW(file: Handle, to: *mut u16, size: u32, how: u32) -> u32;
+    fn GetFullPathNameW(path: *const u16, size: u32, to: *mut u16, name: *mut *mut u16) -> u32;
+    fn GetDriveTypeW(disk: *const u16) -> u32;
+    fn GetVolumePathNameW(path: *const u16, to: *mut u16, size: u32) -> c_int;
+    fn LCMapStringEx(
+        locale: *const u16,
+        how: u32,
+        text: *const u16,
+        size: c_int,
+        to: *mut u16,
+        room: c_int,
+        version: *const c_void,
+        other: *const c_void,
+        order: isize,
+    ) -> c_int;
+    fn GetFileInformationByHandleEx(file: Handle, what: c_int, to: *mut c_void, size: u32) -> c_int;
+    fn FindFirstFileW(pattern: *const u16, found: &mut Found) -> Handle;
+    safe fn FindNextFileW(search: Handle, found: &mut Found) -> c_int;
+    safe fn FindClose(search: Handle) -> c_int;
+    fn GetFileAttributesW(path: *const u16) -> u32;
+    fn SetFileAttributesW(path: *const u16, attributes: u32) -> c_int;
+    fn SetCurrentDirectoryW(path: *const u16) -> c_int;
+    fn GetCurrentDirectoryW(size: u32, to: *mut u16) -> u32;
+    fn CreateDirectoryW(path: *const u16, security: *const Security) -> c_int;
+    fn RemoveDirectoryW(path: *const u16) -> c_int;
+    fn DeleteFileW(path: *const u16) -> c_int;
+    fn MoveFileExW(from: *const u16, to: *const u16, how: u32) -> c_int;
+    fn CreateSymbolicLinkW(link: *const u16, target: *const u16, flags: u32) -> u8;
+    fn CreateHardLinkW(link: *const u16, target: *const u16, security: *const c_void) -> c_int;
+    safe fn SetFileTime(file: Handle, made: Option<&i64>, read: Option<&i64>, changed: Option<&i64>) -> c_int;
+    fn DeviceIoControl(
+        file: Handle,
+        what: u32,
+        input: *const c_void,
+        input_size: u32,
+        output: *mut u8,
+        output_size: u32,
+        size: &mut u32,
+        later: *const c_void,
+    ) -> c_int;
+    safe fn LocalFree(memory: *mut c_void) -> *mut c_void;
+}
+
+#[link(name = "advapi32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        text: *const u16,
+        version: u32,
+        to: &mut *mut c_void,
+        size: *mut u32,
+    ) -> c_int;
+}
+
+#[link(name = "ucrtbase", kind = "raw-dylib")]
+unsafe extern "C" {
+    fn _wopen(path: *const u16, flags: c_int, ...) -> c_int;
+    fn _read(file: c_int, bytes: *mut c_void, size: u32) -> c_int;
+    fn _write(file: c_int, bytes: *const c_void, size: u32) -> c_int;
+    safe fn _lseeki64(file: c_int, offset: i64, whence: c_int) -> i64;
+    safe fn _close(file: c_int) -> c_int;
+    safe fn _isatty(file: c_int) -> c_int;
+    safe fn _get_osfhandle(file: c_int) -> isize;
+    safe fn _chsize_s(file: c_int, size: i64) -> c_int;
+    pub safe fn _setmode(file: c_int, mode: c_int) -> c_int;
+    fn _set_invalid_parameter_handler(handler: Refused) -> usize;
+}
+
+/// What the C library calls for arguments that make no sense, such as a file that isn't open.
+type Refused = extern "C" fn(*const u16, *const u16, *const u16, u32, usize);
+
+/// The function that was called fails after this. Without this, it would end the program.
+extern "C" fn refused(_: *const u16, _: *const u16, _: *const u16, _: u32, _: usize) {}
+
+/// What a file of the C library is for the system.
+pub fn handle_of(file: c_int) -> Option<Handle> {
+    let handle = _get_osfhandle(file) as Handle;
+    (handle != NO_HANDLE && handle.addr() != usize::MAX - 1).then_some(handle)
+}
+
+/// Makes sure that a file has the bytes that the program writes. The C library would change the ends
+/// of lines otherwise.
+pub fn use_bytes(file: c_int) {
+    // SAFETY: the function can be called at any time.
+    unsafe { _set_invalid_parameter_handler(refused) };
+    _setmode(file, BINARY);
+    console::understand_colors(file);
+}
+
+/// Opens a file. Returns its number, or a negative one after a failure.
+pub fn open_once(path: &CStr, flags: c_int, mode: c_int) -> isize {
+    // SAFETY: the path ends with a zero, and only a mode can come after the flags.
+    by_library(unsafe { _wopen(Path::from(path).start(), flags, mode) }) as isize
+}
+
+pub fn close(file: c_int) -> c_int {
+    by_library(_close(file))
+}
+
+/// Moves the place in a file. Only those on a disk have one.
+pub fn lseek(file: c_int, offset: i64, whence: c_int) -> i64 {
+    match handle_of(file) {
+        None => fail_with(BAD_FILE).into(),
+        Some(handle) if GetFileType(handle) != ON_DISK => fail_with(NO_PLACES).into(),
+        Some(_) => by_library(_lseeki64(file, offset, whence)),
+    }
+}
+
+/// Changes the size of a file.
+pub fn cut(file: c_int, size: i64) -> c_int {
+    match _chsize_s(file, size) {
+        0 => 0,
+        failure => fail_with(failure),
+    }
+}
+
+pub fn is_terminal(file: c_int) -> bool {
+    _isatty(file) != 0
+}
+
+/// Reads once. Returns the number of bytes, or a negative one after a failure. This many are written
+/// to the start of `to`.
+pub fn read_once(file: c_int, to: &mut [MaybeUninit<u8>]) -> isize {
+    if to.len() >= console::LEAST
+        && let Some(console) = console::of(file)
+    {
+        return console::read(console, to);
+    }
+    let size = to.len().min(c_int::MAX as usize) as u32;
+    // SAFETY: the pointer and the size describe the bytes.
+    by_library(unsafe { _read(file, to.as_mut_ptr().cast(), size) }) as isize
+}
+
+/// Writes once. Returns the number of bytes, or a negative one after a failure.
+pub fn write_once(file: c_int, bytes: &[u8]) -> isize {
+    if let Some(console) = console::of(file) {
+        return console::write(console, bytes);
+    }
+    let size = bytes.len().min(c_int::MAX as usize) as u32;
+    // SAFETY: the pointer and the size describe the bytes.
+    by_library(unsafe { _write(file, bytes.as_ptr().cast(), size) }) as isize
+}
+
+/// Writes text, whose lines end with `\n` in the program. Returns whether that worked.
+pub fn write_text(file: c_int, text: &[u8]) -> bool {
+    let mut all = Vec::with_capacity(text.len() + text.len() / 16);
+    for (index, line) in text.split(|&byte| byte == b'\n').enumerate() {
+        if index > 0 {
+            all.extend(LINE_END.as_bytes());
+        }
+        all.extend(line);
+    }
+    write_all(file, &all)
+}
+
+pub fn chdir(path: Path) -> c_int {
+    // SAFETY: the path ends with a zero.
+    by_system(unsafe { SetCurrentDirectoryW(path.start()) })
+}
+
+/// The current folder.
+pub fn folder_here() -> Option<String> {
+    // SAFETY: the pointer and the size describe the buffer.
+    text_from(|to, size| unsafe { GetCurrentDirectoryW(size, to) })
+}
+
+/// Who may do what with a new folder.
+#[repr(C)]
+struct Security {
+    size: u32,
+    descriptor: *mut c_void,
+    is_inherited: c_int,
+}
+
+/// Makes a folder. If only its owner may use it, that also goes for administrators and the system.
+/// All other modes mean nothing here.
+pub fn mkdir(path: Path, mode: c_int) -> c_int {
+    if mode != 0o700 {
+        // SAFETY: the path ends with a zero.
+        return by_system(unsafe { CreateDirectoryW(path.start(), null()) });
+    }
+    let text = Path::from("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)");
+    let mut security = Security { size: size_of::<Security>() as u32, descriptor: null_mut(), is_inherited: 0 };
+    // SAFETY: the texts end with a zero, and the descriptor lives until the folder is there.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(text.start(), 1, &mut security.descriptor, null_mut())
+            == 0
+        {
+            return failed();
+        }
+        let result = by_system(CreateDirectoryW(path.start(), &security));
+        LocalFree(security.descriptor);
+        result
+    }
+}
+
+pub fn rmdir(path: Path) -> c_int {
+    // SAFETY: the path ends with a zero.
+    by_system(unsafe { RemoveDirectoryW(path.start()) })
+}
+
+/// Removes a file, or a link. The system has another function for a link to a folder.
+pub fn unlink(path: Path) -> c_int {
+    let is_link = find(&path).is_some_and(|found| {
+        found.attributes & (FOLDER | LEADS_ELSEWHERE) == FOLDER | LEADS_ELSEWHERE
+            && matches!(found.kind, LINK | JUNCTION)
+    });
+    // SAFETY: the path ends with a zero.
+    by_system(unsafe { if is_link { RemoveDirectoryW(path.start()) } else { DeleteFileW(path.start()) } })
+}
+
+/// What the folder of a file says about it.
+fn find(path: &Path) -> Option<Found> {
+    let mut found = NOTHING_FOUND;
+    // SAFETY: the path ends with a zero.
+    let search = unsafe { FindFirstFileW(path.start(), &mut found) };
+    if search == NO_HANDLE {
+        failed();
+        return None;
+    }
+    FindClose(search);
+    Some(found)
+}
+
+/// Changes whether a file can be written to, which is all that a mode means here.
+pub fn chmod(path: Path, mode: c_int) -> c_int {
+    // SAFETY: the path ends with a zero.
+    unsafe {
+        let attributes = GetFileAttributesW(path.start());
+        if attributes == NO_ATTRIBUTES {
+            return failed();
+        }
+        let new = if mode & 0o200 != 0 { attributes & !READ_ONLY } else { attributes | READ_ONLY };
+        by_system(SetFileAttributesW(path.start(), new))
+    }
+}
+
+/// Whether the program may use a file in this way. Everything that is there can be read.
+pub fn access(path: Path, mode: c_int) -> c_int {
+    const TO_WRITE: c_int = 2;
+    // SAFETY: the path ends with a zero.
+    let attributes = unsafe { GetFileAttributesW(path.start()) };
+    if attributes == NO_ATTRIBUTES {
+        return failed();
+    }
+    if mode & TO_WRITE != 0 && attributes & READ_ONLY != 0 && attributes & FOLDER == 0 {
+        return fail_with(FORBIDDEN);
+    }
+    0
+}
+
+/// Moves a file. This fails if there is another one with the new name.
+pub fn rename(from: Path, to: Path) -> c_int {
+    // SAFETY: the paths end with a zero.
+    by_system(unsafe { MoveFileExW(from.start(), to.start(), 0) })
+}
+
+/// The same, but another file with the new name is gone after that.
+pub fn replace(from: Path, to: Path) -> c_int {
+    const REPLACE_EXISTING: u32 = 1;
+    // SAFETY: the paths end with a zero.
+    by_system(unsafe { MoveFileExW(from.start(), to.start(), REPLACE_EXISTING) })
+}
+
+/// Makes a link to a file or a folder. The system wants to know which one it is, also if there is
+/// nothing yet.
+pub fn symlink(target: Path, link: Path, is_folder: bool) -> c_int {
+    const TO_FOLDER: u32 = 1;
+    const FOR_EVERYBODY: u32 = 2;
+    let is_separator = |&letter: &u16| letter == u16::from(b'\\') || letter == u16::from(b'/');
+    // The target is relative to the folder of the link.
+    let is_absolute = target.0.first().is_some_and(is_separator) || target.0.get(1) == Some(&u16::from(b':'));
+    let folder = if is_absolute { 0 } else { link.0.iter().rposition(is_separator).map_or(0, |at| at + 1) };
+    let place = [&link.0[..folder], &target.0].concat();
+    // SAFETY: all of them end with a zero.
+    unsafe {
+        let attributes = GetFileAttributesW(place.as_ptr());
+        let is_folder = is_folder || attributes != NO_ATTRIBUTES && attributes & FOLDER != 0;
+        let flags = if is_folder { TO_FOLDER | FOR_EVERYBODY } else { FOR_EVERYBODY };
+        by_system(CreateSymbolicLinkW(link.start(), target.start(), flags).into())
+    }
+}
+
+/// Makes another name for a file.
+pub fn link(from: Path, to: Path) -> c_int {
+    // SAFETY: the paths end with a zero.
+    by_system(unsafe { CreateHardLinkW(to.start(), from.start(), null()) })
+}
+
+/// An open file, or anything else of the system, that is closed when this goes away.
+pub struct Open(pub Handle);
+
+impl Open {
+    /// Opens a file or a folder that must exist.
+    fn new(path: &Path, access: u32, flags: u32) -> Option<Open> {
+        // SAFETY: the path ends with a zero.
+        let file =
+            unsafe { CreateFileW(path.start(), access, 0, null(), OPEN_EXISTING, ALSO_FOLDERS | flags, null_mut()) };
+        if file == NO_HANDLE {
+            failed();
+            return None;
+        }
+        Some(Open(file))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        CloseHandle(self.0);
+    }
+}
+
+/// Asks a file for numbers. `what` is the system's number for the question.
+fn ask<const N: usize>(file: Handle, what: c_int) -> Option<[u32; N]> {
+    let mut answer = [0u32; N];
+    // SAFETY: the pointer and the size describe `answer`.
+    let result = unsafe { GetFileInformationByHandleEx(file, what, answer.as_mut_ptr().cast(), 4 * N as u32) };
+    (by_system(result) == 0).then_some(answer)
+}
+
+/// The attributes of an open file, and what kind of file it is if it leads elsewhere.
+fn kind_of(file: Handle) -> Option<[u32; 2]> {
+    const ATTRIBUTES_AND_KIND: c_int = 9;
+    ask(file, ATTRIBUTES_AND_KIND)
+}
+
+/// Sets when a file was last read and changed. Without `times`, both are the current time.
+pub fn set_times(path: &CStr, times: Option<&[Moment; 2]>) -> c_int {
+    let Some(file) = Open::new(&path.into(), WRITE_ATTRIBUTES, 0) else { return -1 };
+    let [read, changed] = match times {
+        Some(times) => times.each_ref().map(Moment::ticks),
+        None => [Moment::from(time_of(0)).ticks(); 2],
+    };
+    by_system(SetFileTime(file.0, None, Some(&read), Some(&changed)))
+}
+
+/// The target of a symbolic link or a junction.
+pub fn target_of(path: &CStr) -> Option<Vec<u8>> {
+    const GET_TARGET: u32 = 0x9_00A8;
+    const NOT_A_LINK: c_int = 4390;
+    let file = Open::new(&path.into(), READ_ATTRIBUTES, LINK_ITSELF)?;
+    let mut answer = vec![0u8; 16 << 10];
+    let mut size = 0;
+    // SAFETY: the pointer and the size describe `answer`.
+    let result = unsafe {
+        let room = answer.len() as u32;
+        DeviceIoControl(file.0, GET_TARGET, null(), 0, answer.as_mut_ptr(), room, &mut size, null())
+    };
+    if by_system(result) < 0 {
+        return None;
+    }
+    let number = |at: usize| usize::from(u16::from_le_bytes([answer[at], answer[at + 1]]));
+    let start = match u32::from_le_bytes([answer[0], answer[1], answer[2], answer[3]]) {
+        LINK => 20,
+        JUNCTION => 16,
+        _ => {
+            fail_with(-NOT_A_LINK);
+            return None;
+        }
+    };
+    let name = &answer[start + number(8)..][..number(10)];
+    let name: Vec<u16> = name.as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit)).collect();
+    let name = String::from_utf16_lossy(&name);
+    // The system writes the start of an absolute path in its own way.
+    Some(name.strip_prefix("\\??\\").map_or(name.clone(), |rest| format!("\\\\?\\{rest}")).into_bytes())
+}
+
+/// Whether a disk is a Dev Drive, which is made for the files of developers.
+fn is_dev_drive(disk: &Path) -> bool {
+    const FIXED: u32 = 3;
+    const GET_STATE: u32 = 0x9_023C;
+    const DEV_DRIVE: u32 = 0x2000;
+    // SAFETY: the path ends with a zero.
+    if unsafe { GetDriveTypeW(disk.start()) } != FIXED {
+        return false;
+    }
+    let Some(file) = Open::new(disk, READ_ATTRIBUTES, 0) else { return false };
+    let (question, mut answer, mut size) = ([0, DEV_DRIVE, 1, 0], [0u32; 4], 0);
+    let room = size_of_val(&answer) as u32;
+    // SAFETY: the pointers and the size describe `question` and `answer`.
+    let result = unsafe {
+        let (from, to) = (question.as_ptr().cast(), answer.as_mut_ptr().cast());
+        DeviceIoControl(file.0, GET_STATE, from, room, to, room, &mut size, null())
+    };
+    result != 0 && answer[0] & DEV_DRIVE != 0
+}
+
+/// Whether a path is a junction, which leads to another folder.
+pub fn is_junction(path: &CStr) -> bool {
+    let file = Open::new(&path.into(), READ_ATTRIBUTES, LINK_ITSELF);
+    file.and_then(|file| kind_of(file.0)).is_some_and(|[_, kind]| kind == JUNCTION)
+}
+
+/// A path that the system makes from another one: the whole path, the one of the file itself after
+/// all links, the folder where its disk starts, its last name as the folder writes it, the path in
+/// small letters, or the folder where its disk starts if that is a Dev Drive. `None` after a failure.
+pub fn whole(name: &CStr, what: i64) -> Option<String> {
+    const SMALL_LETTERS: u32 = 0x100;
+    let path = Path::from(name);
+    match what {
+        // SAFETY: the path ends with a zero, and the pointer and the size describe the buffer.
+        0 => text_from(|to, size| unsafe { GetFullPathNameW(path.start(), size, to, null_mut()) }),
+        1 => {
+            let file = Open::new(&path, 0, 0)?;
+            text_from(|to, size| GetFinalPathNameByHandleW(file.0, to, size, 0))
+        }
+        2 => {
+            // It isn't longer than the whole path.
+            let mut folder = vec![0u16; path.0.len().max(260) + 1];
+            // SAFETY: the path ends with a zero, and the pointer and the size describe the buffer.
+            let result = unsafe { GetVolumePathNameW(path.start(), folder.as_mut_ptr(), folder.len() as u32) };
+            (by_system(result) == 0).then(|| until_zero(&folder))
+        }
+        3 => find(&path).map(|found| until_zero(&found.name)),
+        5 => whole(name, 2).filter(|disk| is_dev_drive(&disk.as_str().into())),
+        _ => {
+            let size = path.0.len() as c_int;
+            let mut small = vec![0u16; path.0.len()];
+            // SAFETY: the pointers and the sizes describe the texts, and each letter stays one.
+            let result = unsafe {
+                LCMapStringEx(
+                    [0].as_ptr(),
+                    SMALL_LETTERS,
+                    path.start(),
+                    size,
+                    small.as_mut_ptr(),
+                    size,
+                    null(),
+                    null(),
+                    0,
+                )
+            };
+            (by_system(result) == 0).then(|| until_zero(&small))
+        }
+    }
+}
+
+/// What the system knows about a file.
+pub struct Details {
+    numbers: [u64; 7],
+    times: [i64; 3],
+}
+
+const FOLDER_MODE: u64 = 0o40_000;
+const DEVICE_MODE: u64 = 0o20_000;
+const PIPE_MODE: u64 = 0o10_000;
+const FILE_MODE: u64 = 0o100_000;
+const LINK_MODE: u64 = 0o120_000;
+
+fn both([low, high]: [u32; 2]) -> u64 {
+    u64::from(high) << 32 | u64::from(low)
+}
+
+/// The type of a file and its permissions, which follow from its attributes.
+fn mode_of(attributes: u32, kind: u32) -> u64 {
+    let what = match () {
+        _ if attributes & LEADS_ELSEWHERE != 0 && kind == LINK => LINK_MODE,
+        _ if attributes & FOLDER != 0 => FOLDER_MODE,
+        _ => FILE_MODE,
+    };
+    let all_can_run = if attributes & FOLDER != 0 { 0o111 } else { 0 };
+    what | if attributes & READ_ONLY != 0 { 0o444 } else { 0o666 } | all_can_run
+}
+
+impl Details {
+    /// The details of a file, or of the link itself if the path is one and `follows` is `false`.
+    pub fn of(path: &CStr, follows: bool) -> Option<Details> {
+        const FORBIDDEN: c_int = -5;
+        const IN_USE: c_int = -32;
+        const WRONG_ARGUMENT: c_int = -87;
+        let name = Path::from(path);
+        let mut file = Open::new(&name, READ_ATTRIBUTES, if follows { 0 } else { LINK_ITSELF });
+        if file.is_none() && last_error() == WRONG_ARGUMENT {
+            // The console wants to be read.
+            file = Open::new(&name, READ_ATTRIBUTES | READ, if follows { 0 } else { LINK_ITSELF });
+        }
+        let Some(mut file) = file else {
+            let reason = last_error();
+            if !matches!(reason, FORBIDDEN | IN_USE) {
+                return None;
+            }
+            // The folder knows most of it too.
+            let found = find(&name).filter(|found| !follows || found.attributes & LEADS_ELSEWHERE == 0);
+            if found.is_none() {
+                fail_with(reason);
+            }
+            return found.map(|found| Details::with_name(Details::found(&found), path));
+        };
+        // Only links can be looked at themselves. Files in a cloud, for example, look like links to
+        // the system, but the program wants to know about the file.
+        const STANDS_FOR_ANOTHER: u32 = 0x2000_0000;
+        if !follows
+            && let Some([attributes, kind]) = kind_of(file.0)
+            && attributes & LEADS_ELSEWHERE != 0
+            && kind & STANDS_FOR_ANOTHER == 0
+        {
+            file = Open::new(&name, READ_ATTRIBUTES, 0)?;
+        }
+        Details::of_handle(file.0).map(|details| Details::with_name(details, path))
+    }
+
+    pub fn of_open(file: c_int) -> Option<Details> {
+        let Some(handle) = handle_of(file) else {
+            fail_with(BAD_FILE);
+            return None;
+        };
+        Details::of_handle(handle)
+    }
+
+    fn of_handle(file: Handle) -> Option<Details> {
+        const NUMBERS: c_int = 18;
+        let mode = match GetFileType(file) {
+            ON_DISK => 0,
+            DEVICE => DEVICE_MODE,
+            PIPE => PIPE_MODE,
+            _ => {
+                failed();
+                return None;
+            }
+        };
+        if mode != 0 {
+            return Some(Details { numbers: [mode, 0, 0, 0, 0, 0, 0], times: [0; 3] });
+        }
+        let mut known = Known::default();
+        if by_system(GetFileInformationByHandle(file, &mut known)) < 0 {
+            return None;
+        }
+        let [_, kind] = kind_of(file).unwrap_or_default();
+        // Not every kind of disk has these larger numbers.
+        let [disk, number] = match ask::<6>(file, NUMBERS) {
+            Some([a, b, c, d, ..]) => [both([a, b]), both([c, d])],
+            None => [known.disk.into(), both([known.number[1], known.number[0]])],
+        };
+        let size = both([known.size[1], known.size[0]]);
+        Some(Details {
+            numbers: [mode_of(known.attributes, kind), number, disk, known.names.into(), 0, 0, size],
+            times: [known.read, known.changed, known.made].map(|time| nanoseconds_of(both(time) as i64)),
+        })
+    }
+
+    fn found(found: &Found) -> Details {
+        let size = both([found.size[1], found.size[0]]);
+        Details {
+            numbers: [mode_of(found.attributes, found.kind), 0, 0, 0, 0, 0, size],
+            times: [found.read, found.changed, found.made].map(|time| nanoseconds_of(both(time) as i64)),
+        }
+    }
+
+    /// The name says which files are programs.
+    fn with_name(mut self, path: &CStr) -> Details {
+        let path = path.to_bytes();
+        let end = path.len().checked_sub(4).map(|start| path[start..].to_ascii_lowercase());
+        if self.numbers[0] & 0o170_000 == FILE_MODE
+            && end.is_some_and(|end| matches!(&end[..], b".exe" | b".bat" | b".cmd" | b".com"))
+        {
+            self.numbers[0] |= 0o111;
+        }
+        self
+    }
+
+    /// The type and the permissions of the file, its number and the one of its disk, the number of
+    /// its names, its user and its group, and its size.
+    pub fn numbers(&self) -> [u64; 7] {
+        self.numbers
+    }
+
+    /// When the file was last read, when it was changed, and when it was made, in nanoseconds.
+    pub fn times(&self) -> [i64; 3] {
+        self.times
+    }
+}
+
+/// An open folder. The iterator returns a number for the kind of each entry, and its name.
+pub struct Folder {
+    search: Handle,
+    /// What comes next.
+    found: Option<Found>,
+}
+
+impl Folder {
+    pub fn open(path: &CStr) -> Option<Folder> {
+        const NOT_FOUND: c_int = -2;
+        const NO_MORE: c_int = -18;
+        let path = path.to_string_lossy();
+        let between = if path.ends_with(['\\', '/', ':']) { "" } else { "\\" };
+        let mut found = NOTHING_FOUND;
+        // SAFETY: the path ends with a zero.
+        let search = unsafe { FindFirstFileW(Path::from(&*format!("{path}{between}*")).start(), &mut found) };
+        if search != NO_HANDLE {
+            return Some(Folder { search, found: Some(found) });
+        }
+        failed();
+        // An empty disk is a folder without anything in it.
+        matches!(last_error(), NOT_FOUND | NO_MORE).then_some(Folder { search, found: None })
+    }
+}
+
+impl Iterator for Folder {
+    type Item = (u8, Vec<u8>);
+
+    fn next(&mut self) -> Option<(u8, Vec<u8>)> {
+        let found = self.found.take()?;
+        let mut next = NOTHING_FOUND;
+        if FindNextFileW(self.search, &mut next) != 0 {
+            self.found = Some(next);
+        }
+        let kind = match mode_of(found.attributes, found.kind) & 0o170_000 {
+            FOLDER_MODE => 4,
+            LINK_MODE => 10,
+            _ => 8,
+        };
+        Some((kind, until_zero(&found.name).into_bytes()))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        if self.search != NO_HANDLE {
+            FindClose(self.search);
+        }
+    }
+}

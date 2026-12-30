@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use typhon_base::{Source, Text};
 
 /// Modules that only the compiler knows. For any other name, a file next to the program comes
@@ -45,9 +45,9 @@ pub fn more_folders() -> Vec<PathBuf> {
 
 /// The folder above a program that contains a module, although imports don't look there.
 pub fn above(program: &str, module: &str) -> Option<PathBuf> {
-    let program = fs::canonicalize(program).ok()?;
+    let program = std::path::absolute(program).ok()?;
     let has_it = |folder: &&Path| {
-        let file = folder.join(module.replace('.', "/"));
+        let file = folder.join(module.replace('.', MAIN_SEPARATOR_STR));
         file.with_extension("py").is_file() || file.join("__init__.py").is_file()
     };
     program.ancestors().skip(2).find(has_it).map(Path::to_path_buf)
@@ -129,7 +129,7 @@ fn add(source: &mut Source, roots: &[PathBuf], name: &str, read: Read) -> Result
     });
     let places = match package {
         Some(place) => vec![place],
-        None => roots.iter().map(|root| root.join(name.replace('.', "/"))).collect(),
+        None => roots.iter().map(|root| root.join(name.replace('.', MAIN_SEPARATOR_STR))).collect(),
     };
     let files =
         places.iter().flat_map(|place| [(place.join("__init__.py"), true), (place.with_extension("py"), false)]);

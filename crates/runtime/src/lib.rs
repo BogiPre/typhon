@@ -29,11 +29,13 @@ mod codecs;
 mod contents;
 #[allow(unsafe_code)]
 mod context;
+mod convention;
 mod copies;
 mod digits;
 mod ends;
 #[allow(unsafe_code)]
 mod errors;
+#[cfg(unix)]
 mod events;
 #[allow(unsafe_code)]
 mod exports;
@@ -48,6 +50,7 @@ mod heap;
 mod hooks;
 mod json;
 mod keys;
+#[cfg(unix)]
 mod languages;
 #[allow(unsafe_code)]
 mod large;
@@ -75,10 +78,13 @@ mod pickling;
 #[allow(unsafe_code)]
 mod places;
 mod pretty;
+mod processes;
+#[cfg(unix)]
 mod records;
 #[allow(unsafe_code)]
 mod room;
 mod signals;
+#[cfg(unix)]
 mod sockets;
 #[allow(unsafe_code)]
 mod sorting;
@@ -99,7 +105,8 @@ mod word;
 
 pub use context::{Context, ENTER, EXTRA, FAILED, GLOBALS, HAND_OVER, LARGE, POINT, TAKEN, WHOLES, routine};
 pub use errors::{Told, parts_of};
-pub use machine::{Machine, STACK_RESERVE, Stop, Versions, Wide};
+pub use machine::{Machine, Stop, Versions, Wide};
 pub use memory::Code;
+pub use os::{FAULTS_NEED_STACK, STACK_RESERVE, complain};
 pub use standalone::STACK_BIT;
 pub use traceback::{Raised, Trace, exit_code, show};

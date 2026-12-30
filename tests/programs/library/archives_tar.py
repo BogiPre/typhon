@@ -6,12 +6,9 @@ import re
 import sys
 import tarfile
 import tempfile
-import time
 from tarfile import GNU_FORMAT, PAX_FORMAT, USTAR_FORMAT, TarFile, TarInfo
 from typing import Callable
 
-os.environ["TZ"] = "UTC"
-time.tzset()
 n = len(sys.argv)
 
 
@@ -172,7 +169,7 @@ with tempfile.TemporaryDirectory() as folder:
         print(tar.getnames(), said(lambda: tar.add("nofile")), tar.name == os.path.join(root, "t.tar.gz"))
         with open("src/sub/g", "rb") as source:
             info = tar.gettarinfo(arcname="z", fileobj=source)
-            print(info.name, info.size, info.mtime, oct(info.mode), info.type, info.uid == os.getuid())
+            print(info.name, info.size, info.mtime, oct(info.mode), info.type, info.uid == os.stat(".").st_uid)
     with tarfile.open("t.tar.gz") as tar:
         for info in tar:
             print(info.name, info.size, info.type, oct(info.mode), info.linkname)

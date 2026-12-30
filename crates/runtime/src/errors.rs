@@ -13,6 +13,7 @@ use crate::values::{Place, Value};
 use crate::{Context, hooks, pretty, traceback};
 use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
 use core::cell::Cell;
+use core::ffi::c_long;
 use core::mem::offset_of;
 use typhon_abi::layout::{EXIT, exception, exceptions_of};
 use typhon_abi::near::{ONLY_SHOWN, closest, instead};
@@ -86,7 +87,7 @@ pub struct Told {
     /// handled.
     pub is_cause: bool,
     /// The exit status if this is a `SystemExit`. The message is printed before, if there is one.
-    pub status: Option<u8>,
+    pub status: Option<i32>,
     /// What an `ExceptionGroup` contains, each with what led to it.
     pub inner: Vec<Vec<Told>>,
 }
@@ -196,11 +197,6 @@ fn kind_of(cx: &mut Context, failure: Failure) -> Kind {
     Kind(shape)
 }
 
-/// The number in a message of the system, and the rest.
-fn system_error(message: &str) -> Option<(&str, &str)> {
-    message.strip_prefix("[Errno ")?.split_once("] ")
-}
-
 /// The object for a failure of the runtime.
 fn object_for(cx: &mut Context, failure: Failure) -> Exception {
     let given = cx.take_message();
@@ -216,9 +212,9 @@ fn object_for(cx: &mut Context, failure: Failure) -> Exception {
         _ if message.is_empty() && given.is_none() => text::empty(),
         // Python keeps the number and its meaning in `args`, and the path in another attribute.
         _ if failure.is_about_files()
-            && let Some((number, _)) = system_error(message) =>
+            && let Some(number) = os::number_in(message) =>
         {
-            text::new(cx, &[number, ", '", &os::explain(number.parse().unwrap_or(0)), "'"])
+            text::new(cx, &[&format!("{}, '{}'", os::meaning(number), os::explain(number))])
         }
         _ => Ref::NONE,
     };
@@ -654,15 +650,14 @@ fn chain(cx: &mut Context, last: Exception, ends: bool, seen: &mut Vec<Exception
 }
 
 /// The exit status for a `SystemExit`, or a message to print.
-fn status_of(exit: &Start) -> (Option<u8>, String) {
+fn status_of(exit: &Start) -> (Option<i32>, String) {
     let (text, args) = (exit.text.get(), exit.args.get());
     let args = if args.object().is_none() { None } else { Some(args.str()) };
     let status = match args {
         Some("" | "None" | "False") => Some(0),
         Some("True") => Some(1),
         Some(number) if number.trim_start_matches('-').bytes().all(|b| b.is_ascii_digit()) => {
-            // The system only gets the lowest byte.
-            Some(number.parse::<i64>().unwrap_or(-1) as u8)
+            Some(number.parse::<c_long>().unwrap_or(-1) as i32)
         }
         _ => None,
     };

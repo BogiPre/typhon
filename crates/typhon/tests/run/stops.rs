@@ -158,7 +158,7 @@ fn stops_where_python_would_go_further() {
     ];
     let folder = std::env::temp_dir();
     for (i, (code, reason)) in cases.into_iter().enumerate() {
-        let code = &code.replace("{folder}", &folder.to_string_lossy());
+        let code = &code.replace("{folder}", &folder.to_string_lossy().replace('\\', "/"));
         let (file, built) = (Temporary::new(&format!("stop{i}.py")), Temporary::new(&format!("stop{i}")));
         file.write(code);
         for ours in [run_typhon("run", &file.0), build_and_run(&file.0, &built.0)] {
@@ -182,7 +182,7 @@ fn too_many_values_stop() {
     let (file, built) = (Temporary::new("many.py"), Temporary::new("many"));
     file.write(&code);
     for ours in [run_typhon("run", &file.0), build_and_run(&file.0, &built.0)] {
-        assert_eq!((ours.code, ours.out.as_str()), (Some(3), "1\n"), "{}", ours.err);
+        assert_eq!((ours.code, ours.out.trim_end()), (Some(3), "1"), "{}", ours.err);
         assert!(ours.err.contains("line 4204, in f\n    y = y * (x + 7)"), "{}", ours.err);
         assert!(ours.err.ends_with("this whole number needs more than 64 bits\n"), "{}", ours.err);
     }

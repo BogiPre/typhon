@@ -22,11 +22,14 @@ def FileReadBytes(file: _BufferedFile, size: int) -> bytes: ...
 def FileLineBytes(file: _BufferedFile, size: int) -> bytes: ...
 def FilePeek(file: _BufferedFile) -> bytes: ...
 def FileWriteBytes[B: (bytes, bytearray)](file: _BufferedFile, data: B) -> None: ...
+def SysPlatform() -> str: ...
 
 SEEK_SET = 0
 SEEK_CUR = 1
 SEEK_END = 2
 DEFAULT_BUFFER_SIZE = 131072
+# What ends a line of a text in a file, unless somebody says something else.
+_LINE_END = "\r\n" if SysPlatform() == "win32" else "\n"
 
 class UnsupportedOperation(OSError, ValueError): pass
 
@@ -943,9 +946,8 @@ class _TextOver(TextIOWrapper):
         RefuseLater(self._is_known, "text in this encoding inside of another file is not supported yet")
         if not self._buffer.writable():
             raise UnsupportedOperation("not writable")
-        shown = text
-        if self._newline is not None and self._newline.startswith("\r"):
-            shown = text.replace("\n", self._newline)
+        end = _LINE_END if self._newline is None else self._newline
+        shown = text.replace("\n", end) if end.startswith("\r") else text
         data = shown.encode(self.encoding, self.errors)
         if self.encoding == "utf-8-sig":
             self.encoding = "utf-8"

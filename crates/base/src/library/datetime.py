@@ -1,14 +1,17 @@
 # Later: datetime_CAPI date.__init_subclass__ time.__init_subclass__ datetime.__init_subclass__
 # Dates and times.
+import sys
 from math import floor, frexp, modf
 from builtins.moments import _FORMATS
-from builtins.moments import _check_day, _day_with, _first_monday, _found_in, _number_in_week, _number_of, struct_time
+from builtins.moments import _check_day, _check_format, _day_with, _first_monday, _found_in, _number_in_week, _number_of, struct_time
 from typing import ClassVar, NamedTuple, final
 from warnings import _deprecated_here
 def RefuseLater(allowed: bool, text: str) -> None: ...
 def TimeOf(clock: int) -> int: ...
 def TimeOffset(seconds: int) -> int: ...
 def TimeText(format: str, seconds: int, is_local: int) -> str: ...
+
+_IS_WINDOWS = sys.platform == "win32"
 
 MINYEAR = 1
 MAXYEAR = 9999
@@ -848,7 +851,10 @@ def _shown(format: str, year: int, seconds: int, microsecond: int, offset: timed
             RefuseLater(letter != "s", "`%s` in `strftime` is not supported yet")
             letter = "%" + letter
         out.append(letter)
-    return TimeText("".join(out) + format[at:], seconds, 0)
+    whole = "".join(out) + format[at:]
+    if _IS_WINDOWS:
+        _check_format(whole)
+    return TimeText(whole, seconds, 0)
 
 # Two digits of a text, or -1.
 def _two(text: str, at: int) -> int:
