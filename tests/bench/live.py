@@ -163,6 +163,8 @@ def lines(entries: list[Entry]) -> Iterator[tuple[float, str]]:
 def changed(entries: list[Entry], most: int) -> str:
     """What got better and what got worse, in two tables, with the largest changes first."""
     now, text = entries[-1], ""
+    if len(entries) == 1:
+        return text
     if not now["changed"]:
         return "No program changed by more than the runs differ.\n"
     found = list(lines(entries))

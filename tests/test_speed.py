@@ -80,6 +80,7 @@ class Writing(unittest.TestCase):
         with folder() as results:
             text = live.write(results, entry(), CASES)
             self.assertIn("the first one measured", text)
+            self.assertNotIn("No program changed", text)
             self.assertIn("| 0.50 | 1.50 | 2.00 | 0.10 | 0.25 |", text)
             self.assertFalse((results / "comment.md").exists())
 
