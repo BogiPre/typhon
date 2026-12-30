@@ -1,3 +1,4 @@
+# Only on Unix: it uses `clock_gettime`, and formats that Windows refuses.
 import calendar
 import sys
 import time

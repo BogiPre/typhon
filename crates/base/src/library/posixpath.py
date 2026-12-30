@@ -1,10 +1,27 @@
-from typing import Iterable, Protocol, Sequence, StrPath
-def OsDetail(path: str, what: int) -> int: ...
+# Paths as Unix has them.
+from builtins.environ import environ as _environ
+from genericpath import commonprefix
+from genericpath import exists
+from genericpath import getatime
+from genericpath import getctime
+from genericpath import getmtime
+from genericpath import getsize
+from genericpath import isdevdrive
+from genericpath import isdir
+from genericpath import isfile
+from genericpath import isjunction
+from genericpath import islink
+from genericpath import lexists
+from genericpath import samefile
+from genericpath import sameopenfile
+from genericpath import samestat
+from genericpath import ALLOW_MISSING
+from genericpath import ALL_BUT_LAST
+from genericpath import _Strict
+from typing import Iterable, StrPath
 def OsHere() -> str: ...
 def OsLink(path: str) -> str: ...
 def OsStat(path: str, follows: int) -> str: ...
-def OsStatOpen(file: int) -> str: ...
-def OsVariables() -> str: ...
 def SysPlatform() -> str: ...
 def RefuseLater(allowed: bool, text: str) -> None: ...
 
@@ -18,35 +35,19 @@ devnull = "/dev/null"
 altsep: str | None = None
 supports_unicode_filenames = SysPlatform() == "darwin"
 
-def exists(path: StrPath) -> bool:
-    return OsDetail(path, 0) != 0
+# What `pathlib` asks for: the path without parts that say nothing, where the drive ends, and the
+# text that is the same for equal paths.
+def _cleaned(path: str) -> str:
+    if path and path[0] != "." and path[-1] != "/" and "//" not in path and "/." not in path:
+        return path
+    _, root, rest = splitroot(path)
+    return root + "/".join([part for part in rest.split("/") if part and part != "."]) or "."
 
-def lexists(path: StrPath) -> bool:
-    return OsDetail(path, 3) != 0
+def _drive_size(path: str) -> int:
+    return 0
 
-def isfile(path: StrPath) -> bool:
-    return OsDetail(path, 0) == 0o100000
-
-def isdir(s: StrPath, /) -> bool:
-    return OsDetail(s, 0) == 0o040000
-
-def islink(path: StrPath) -> bool:
-    return OsDetail(path, 3) == 0o120000
-
-def getsize(filename: StrPath, /) -> int:
-    return OsDetail(filename, 1)
-
-def getmtime(filename: StrPath, /) -> float:
-    return _seconds(OsDetail(filename, 2))
-
-def getatime(filename: StrPath, /) -> float:
-    return _seconds(OsDetail(filename, 4))
-
-def getctime(filename: StrPath, /) -> float:
-    return _seconds(OsDetail(filename, 5))
-
-def _seconds(nanoseconds: int) -> float:
-    return nanoseconds // 1_000_000_000 + 1e-9 * (nanoseconds % 1_000_000_000)
+def _in_one_case(path: str) -> str:
+    return path
 
 def isabs(s: StrPath, /) -> bool:
     return s.startswith("/")
@@ -119,19 +120,6 @@ def splitroot(p: StrPath, /) -> tuple[str, str, str]:
 def splitdrive(p: StrPath, /) -> tuple[str, str]:
     return "", p
 
-def samefile(f1: StrPath, f2: StrPath) -> bool:
-    return OsStat(f1, 1).split()[1:3] == OsStat(f2, 1).split()[1:3]
-
-def sameopenfile(fp1: int, fp2: int) -> bool:
-    return OsStatOpen(fp1).split()[1:3] == OsStatOpen(fp2).split()[1:3]
-
-class _Details(Protocol):
-    st_ino: int
-    st_dev: int
-
-def samestat(s1: _Details, s2: _Details) -> bool:
-    return s1.st_ino == s2.st_ino and s1.st_dev == s2.st_dev
-
 def commonpath(paths: Iterable[str]) -> str:
     all = list(paths)
     if not all:
@@ -147,16 +135,6 @@ def commonpath(paths: Iterable[str]) -> str:
         same += 1
     return start + "/".join(first[:same])
 
-def commonprefix(m: Iterable[str], /) -> str:
-    all = list(m)
-    if not all:
-        return ""
-    first, last = min(all), max(all)
-    same = 0
-    while same < len(first) and first[same] == last[same]:
-        same += 1
-    return first[:same]
-
 def ismount(path: StrPath) -> bool:
     try:
         numbers = [int(number) for number in OsStat(path, 0).split(" ")]
@@ -167,12 +145,6 @@ def ismount(path: StrPath) -> bool:
         return False
     # The folder above is on another disk, or it is this one.
     return numbers[2] != above[2] or numbers[1] == above[1]
-
-def isjunction(path: StrPath) -> bool:
-    return False
-
-def isdevdrive(path: StrPath) -> bool:
-    return False
 
 def expandvars(path: StrPath) -> str:
     result = ""
@@ -190,22 +162,11 @@ def expandvars(path: StrPath) -> str:
             while end < len(path) and (path[end] == "_" or path[end].isascii() and path[end].isalnum()):
                 end += 1
             name = path[at:end]
-        result += _environ[name] if name in _environ else path[sign:end]
+        result += _environ.get(name, path[sign:end])
         at = end
     else:
         return result + path[at:]
     return result + path[sign:]
-
-# What `realpath` lets pass, besides `True` and `False`.
-class _Strict:
-    def __init__(self, name: str) -> None:
-        self._name = name
-
-    def __repr__(self) -> str:
-        return f"os.path.{self._name}"
-
-ALLOW_MISSING = _Strict("ALLOW_MISSING")
-ALL_BUT_LAST = _Strict("ALL_BUT_LAST")
 
 # Follows all links. `None` in the list says that what comes next is a link that was followed.
 def realpath(filename: StrPath, /, *, strict: bool | _Strict = False) -> str:
@@ -261,26 +222,4 @@ def expanduser(path: StrPath) -> str:
     # Only the system knows where other users are.
     is_own = path[1:2] in ("", "/") and "HOME" in _environ
     RefuseLater(is_own, "only the folder of a user in `HOME` is known in this version")
-    return _environ["HOME"].rstrip("/") + path[1:] or "/"
-
-
-def _variables() -> dict[str, str]:
-    found: dict[str, str] = {}
-    for entry in OsVariables().split("\0"):
-        name, sign, value = entry.partition("=")
-        if sign:
-            found.setdefault(name, value)
-    return found
-
-_environ: dict[str, str] = _variables()
-_given = OsVariables()
-# What `os.putenv` and `os.unsetenv` said about a variable, and what `os.environ` had for it.
-_said: dict[str, tuple[str | None, str | None]] = {}
-
-# The variables for another program: nothing if it gets the same ones as this one, or `=` and then
-# all of them. What `os.environ` had since then counts more than what `os.putenv` said.
-def _environment() -> str:
-    all = [f"{name}={value}" for name, value in _environ.items() if name not in _said or _said[name][1] != value]
-    all += [f"{name}={now}" for name, (now, had) in _said.items() if now is not None and _environ.get(name) == had]
-    now = "\0".join(all)
-    return "" if now == _given else "=" + now
+    return _environ.get("HOME", "").rstrip("/") + path[1:] or "/"
