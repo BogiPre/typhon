@@ -126,11 +126,15 @@ def measure(
     lowest value of each number. `work` is processor time, also that of programs it starts."""
     best: Numbers = {}
     text, start = "", time.perf_counter()
+    cache = tempfile.TemporaryDirectory()
     for round in range(most):
         if round >= 2 and time.perf_counter() - start > 2:
             break
-        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile("w+") as out:
-            environment = os.environ | ({"TYPHON_CACHE_DIR": folder} if is_cold else {})
+        # Only the key stays, which Typhon makes once for each user.
+        for result in Path(cache.name).glob("?" * 32):
+            result.unlink()
+        with tempfile.TemporaryFile("w+") as out:
+            environment = os.environ | ({"TYPHON_CACHE_DIR": cache.name} if is_cold else {})
             begin = time.perf_counter()
             process = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE if len(allowed) > 1 else None,
@@ -151,6 +155,7 @@ def measure(
             out.seek(0)
             text = out.read()
         best = {name: min(best.get(name, value), value) for name, value in found.items()}
+    cache.cleanup()
     return text, best
 
 
