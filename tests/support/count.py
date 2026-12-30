@@ -4,7 +4,7 @@ The list comes from CPython itself: the nodes of its syntax tree, its built-ins,
 types, and its modules with their public names. Each has a small program in this folder and counts as
 supported if Typhon prints exactly the same as CPython. A name in a module counts if a program can
 import it, and a module if its program works and all of its names are there. `--missing` lists what
-isn't, and `--write` puts the result between the two `support` marks in a file.
+isn't.
 """
 
 import argparse
@@ -19,7 +19,8 @@ import sys
 import tempfile
 import types
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 PROGRAMS = Path(__file__).resolve().parent
@@ -212,23 +213,18 @@ GROUPS = {
 }
 
 
-def line(name: str, works: int, all_of_them: int) -> str:
-    done = round(20 * works / all_of_them)
-    return f"| {name} | `{'█' * done}{'░' * (20 - done)}` | {100 * works // all_of_them} % | {works} of {all_of_them} |"
+@dataclass(frozen=True)
+class Part:
+    """How much of a part of Python works, and the names of what doesn't."""
+
+    name: str
+    works: int
+    all: int
+    missing: str
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--missing", action="store_true")
-    parser.add_argument("--write", type=Path, metavar="README.md")
-    args, lines = parser.parse_args(), []
-
-    def show(title: str, works: int, all_of_them: int, missing: str) -> None:
-        lines.append(line(title, works, all_of_them))
-        print(lines[-1], flush=True)
-        if args.missing:
-            print("   ", missing)
-
+def parts() -> Iterator[Part]:
+    """Counts one part of Python after the other."""
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
 
         def results[T](test: Callable[[T], bool], of: dict[str, T]) -> list[str]:
@@ -238,22 +234,27 @@ def main() -> None:
         for title, find in GROUPS.items():
             found = find()
             missing = results(works, found)
-            show(title, len(found) - len(missing), len(found), " ".join(sorted(missing)))
+            yield Part(title, len(found) - len(missing), len(found), " ".join(sorted(missing)))
         names = modules()
         lacks = dict(zip(names, pool.map(missing_names, names.keys(), names.values()), strict=True))
         known = programs("modules")
         broken = results(works, {name: known.get(name) for name in names if not lacks[name]})
         complete = sum(not lacks[name] for name in names) - len(broken)
-        show("Modules with all of their names", complete, len(names), " ".join(broken))
+        yield Part("Modules with all of their names", complete, len(names), " ".join(broken))
         count, wrong = sum(map(len, names.values())), sum(map(len, lacks.values()))
         each = (f"{name}: {'all' if lacks[name] == names[name] else ' '.join(lacks[name])}" for name in names)
         each = "\n    ".join(text for name, text in zip(names, each, strict=True) if lacks[name])
-        show("Names in modules", count - wrong, count, each)
-    if args.write:
-        table = "\n".join(["| | | | |", "|---|---|---|---|", *lines])
-        mark = "<!-- support -->"
-        before, _, after = args.write.read_text().split(mark)
-        args.write.write_text(f"{before}{mark}\n{table}\n{mark}{after}")
+        yield Part("Names in modules", count - wrong, count, each)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--missing", action="store_true")
+    args = parser.parse_args()
+    for part in parts():
+        print(f"{part.name:<32}{100 * part.works // part.all:3} %  {part.works} of {part.all}", flush=True)
+        if args.missing:
+            print("   ", part.missing)
 
 
 if __name__ == "__main__":

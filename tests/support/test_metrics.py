@@ -1,0 +1,106 @@
+"""Tests `metrics.py`: `python3 tests/support/test_metrics.py`."""
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
+
+import metrics
+
+
+def entry(commit: str = "12345678", **quality: float | None) -> metrics.Entry:
+    known: dict[str, Any] = {"coverage": 96.4, "programs": 1298, "unsafe": 283, "largest": 3606}
+    known |= {"cycles": 1.32, "start": 9.7, "size": 34.0}
+    progress = {"Syntax": [105, 105], "Names in modules": [3466, 5941]}
+    return {"commit": commit, "date": "2026-12-03", "progress": progress, "quality": known | quality}
+
+
+def drawn(*entries: metrics.Entry) -> dict[str, str]:
+    """The files for these numbers."""
+    with tempfile.TemporaryDirectory() as folder:
+        metrics.write(Path(folder), list(entries))
+        return {path.name: path.read_text() for path in Path(folder).iterdir()}
+
+
+class Measuring(unittest.TestCase):
+    def test_a_folder_with_a_main_file_is_one_program(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            for path in ["lists/a.py", "lists/b.py", "lists/b.txt", "imports/shop/main.py", "imports/shop/parts/c.py"]:
+                (folder / path).parent.mkdir(parents=True, exist_ok=True)
+                (folder / path).touch()
+            self.assertEqual(metrics.tests(folder), 3)
+
+    def test_only_blocks_of_unsafe_code_count(self) -> None:
+        code = "// unsafe { }\na = unsafe { b() }; // unsafe {\nunsafe fn c() {\n    unsafe {\n#[allow(unsafe_code)]"
+        self.assertEqual(metrics.unsafe(code), 2)
+
+    def test_only_all_lines_are_100_percent(self) -> None:
+        self.assertEqual(metrics.reached('{"total": {"covered": 99999, "lines": 100000}, "crates": {}}'), 99.9)
+        self.assertEqual(metrics.reached('{"total": {"covered": 1000, "lines": 1000}, "crates": {}}'), 100)
+
+    def test_the_page_about_speed_has_the_numbers(self) -> None:
+        page = metrics.PAGE.read_text()
+        self.assertRegex(metrics.cell(page, "`typhon build`", "Cycles"), r"^\d+\.\d+$")
+        self.assertRegex(metrics.cell(page, "`hello`", "`typhon run`, with compiling"), r"^\d+(\.\d+)? ms$")
+        with self.assertRaises(ValueError):
+            metrics.cell(page, "`hello`", "Colors")
+
+
+class Text(unittest.TestCase):
+    def test_what_changed_is_next_to_it(self) -> None:
+        now = entry("abcdef01", coverage=96.5, programs=2500, unsafe=280, cycles=1.3)
+        text = metrics.as_text([entry(), now])
+        self.assertIn("Typhon at abcdef01, 2026-12-03, compared with 12345678", text)
+        self.assertIn("| Names in modules | 3,466 of 5,941 |  |", text)
+        for row in ["96.5 % | +0.1 |", "2,500 | +1,202 |", "280 | -3 |", "1.30 | -0.02 |", "34.0 KB |  |"]:
+            self.assertIn(row, text)
+
+    def test_what_was_not_measured_has_no_number(self) -> None:
+        text = metrics.as_text([entry(), entry(coverage=None)])
+        self.assertIn("| Rust code that tests reach | – |  |", text)
+        self.assertNotIn("compared", metrics.as_text([entry(coverage=None)]))
+
+
+class Pictures(unittest.TestCase):
+    def test_they_have_all_numbers(self) -> None:
+        files = drawn(entry(), entry(coverage=None))
+        for mode in metrics.COLORS:
+            progress, quality = (
+                [text.text for text in ElementTree.fromstring(files[f"{name}-{mode}.svg"]).iter() if text.text]
+                for name in ("progress", "quality")
+            )
+            self.assertLessEqual({"Syntax", "100 %", "Names in modules", "3,466 of 5,941", "58 %"}, {*progress})
+            self.assertLessEqual({"Blocks of unsafe code", "–", "3,606 lines", "34.0 KB"}, {*quality})
+            self.assertIn("Measured at 12345678, 3 December 2026", quality)
+
+    def test_light_and_dark_differ_only_in_colors(self) -> None:
+        files = drawn(entry())
+        for name in ("progress", "quality"):
+            light, dark = (files[f"{name}-{mode}.svg"] for mode in metrics.COLORS)
+            self.assertNotEqual(light, dark)
+            self.assertEqual(re.sub(r"#\w{6}", "", light), re.sub(r"#\w{6}", "", dark))
+
+    def test_a_line_needs_two_numbers(self) -> None:
+        def lines(*entries: metrics.Entry) -> int:
+            return drawn(*entries)["quality-light.svg"].count("<polyline points")
+
+        self.assertEqual(lines(entry()), 0)
+        self.assertEqual(lines(entry(coverage=None), entry()), 6)
+        self.assertEqual(lines(entry(), entry()), 7)
+
+    def test_a_small_change_looks_small(self) -> None:
+        def heights(*values: float) -> list[float]:
+            line = re.findall(r'points="(.*?)"', metrics.trend(list(values), 50))[0]
+            return [float(point.split(",")[1]) for point in line.split()]
+
+        self.assertEqual(heights(0, 0, 0), [50, 50, 50])
+        self.assertEqual(heights(1, 2), [57, 43])
+        flat = heights(100, 101)
+        self.assertLess(flat[0] - flat[1], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
