@@ -56,6 +56,19 @@ Linux runs all test programs on x86-64, with the oldest `clang` and with the new
 computers with macOS. So for a pull request, macOS 26 runs a third of the programs and macOS 27 the others. On `main`,
 macOS 26 runs all of them, and macOS 27 two thirds.
 
+## Numbers
+
+A merge into `main` is measured afterwards by `.github/workflows/metrics.yml`: how much of Python works, how good the
+code is, and [how fast Typhon is](#speed). If merges follow each other quickly, only the newest one waits for its turn.
+The results are on the branch `metrics`, which has no history: the pictures of the README, tables, and the last results
+as JSON. The summary of each run says what has changed since the one before. The same on your computer, after
+`cargo build`:
+
+```sh
+python3 tests/support/metrics.py target/metrics   # measures, and draws the pictures
+python3 tests/support/count.py --missing          # lists the parts of Python that don't work yet
+```
+
 ## Adding a test
 
 Put a file into the folder of its kind and topic, such as `programs/dicts_and_sets/`. It is found there, and nothing
@@ -104,3 +117,14 @@ what got better and worse since the last version of Typhon, and only measures wh
 your computer, because numbers of different computers have nothing to do with each other.
 
 The last command writes [the page about speed](performance.md). The computer should have nothing else to do then.
+
+GitHub measures every merge as well, on a computer that others use too. Instructions are nearly the same in every run
+there, and cycles only count against those of the Rust program, which runs in turns with Typhon's. A change is one if it
+is larger than what several runs differ, and at least 1 %. [A page with the history of every
+program](https://liteykin.github.io/typhon/) and a table on the branch `metrics` show the results, and a comment tells
+the pull request if a program got better or worse. Where Linux may count, this does the same:
+
+```sh
+sudo sysctl kernel.perf_event_paranoid=2          # lets programs count their own instructions and cycles
+python3 tests/speed.py --live target/metrics      # adds this commit to the history in the folder
+```
