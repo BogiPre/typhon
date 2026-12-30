@@ -128,14 +128,18 @@ jobs:
 
           for name in sys.argv[1:]:
               file = os.path.abspath(f"tests/programs/{name}.py")
+              if name.endswith("files_of_windows"):
+                  text = open(file, encoding="utf-8").read()
+                  file = os.path.abspath("files_by_line.py")
+                  with open(file, "w", encoding="utf-8") as out:
+                      out.write(text.replace("n = len(sys.argv)", "sys.stdout.reconfigure(line_buffering=True)\nn = len(sys.argv)"))
               ours, theirs = answer(r"target\debug\typhon.exe", "run", file), answer(sys.executable, file)
               print("same" if ours[:2] == theirs[:2] else "DIFFERENT", name, ours[0], theirs[0], *(round(it[3], 1) for it in (ours, theirs)))
               if ours[:2] != theirs[:2]:
-                  print(*list(difflib.unified_diff(theirs[1], ours[1], "python", "ours", n=1))[:40], *ours[2][-12:], sep="\n")
+                  print(*list(difflib.unified_diff(theirs[1], ours[1], "python", "ours", n=2))[:40], *ours[2][-12:], sep="\n")
               sys.stdout.flush()
           PY
-          python programs.py library/{files_of_windows,other_programs_of_windows,names_of_windows,shutil_archives,archives_tar,environment} \
-            numbers/sums_with_rounding imports/folders_added/main
+          python programs.py library/files_of_windows
       - name: Suite
         if: false
         run: |
