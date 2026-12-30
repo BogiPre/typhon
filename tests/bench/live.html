@@ -217,8 +217,11 @@ function chart(points, width) {
       make("text", { x: left - 8, y: y(at) + 4, "text-anchor": "end" }, Number(text) === 1 ? "Rust" : text))
   }
   if (low < 1 && high > 1) svg.append(make("line", { class: "rust", x1: left, x2: width - right, y1: y(1), y2: y(1) }))
-  svg.append(make("text", { x: left, y: height - 4 }, day(entries[0]).replace(/ \d+$/, "")),
-    make("text", { x: width - right, y: height - 4, "text-anchor": "end" }, entries.length > 1 ? day(entries.at(-1)).replace(/ \d+$/, "") : ""))
+  // The dates of the first and the last commit, or their names if both are from one day.
+  const [first, last] = [entries[0], entries.at(-1)]
+  const end = (entry) => first !== last && first.date === last.date ? entry.commit : day(entry).replace(/ \d+$/, "")
+  svg.append(make("text", { x: left, y: height - 4 }, end(first)),
+    make("text", { x: width - right, y: height - 4, "text-anchor": "end" }, first === last ? "" : end(last)))
   const path = (list) => list.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join("L")
   for (const line of processors) {
     const part = known.filter((point) => point.line === line)
@@ -227,6 +230,8 @@ function chart(points, width) {
     const under = part.map((point) => [x(point.place), y(point.ratio * (1 - point.apart))])
     svg.append(make("path", { class: "apart", style: color(line), d: `M${path([...over, ...under.reverse()])}Z` }),
       make("path", { class: "trend", style: color(line), d: `M${path(part.map((point) => [x(point.place), y(point.ratio)]))}` }))
+    // One commit alone makes no line.
+    if (part.length === 1) svg.append(make("circle", { class: "dot", style: color(line), cx: x(part[0].place), cy: y(part[0].ratio), r: 4 }))
   }
   for (const point of known.filter((point) => point.moved !== undefined)) {
     svg.append(make("circle", { class: "dot", style: color(point.line), cx: x(point.place), cy: y(point.ratio), r: 4 }))
