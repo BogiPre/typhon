@@ -5,6 +5,7 @@
 //! those of other files, so each file has its own table of what a name stands for. After
 //! that, nothing else in the compiler has to know that there was more than one file.
 
+use super::forms::{Special, special};
 use super::inner::Bound;
 use super::*;
 use std::collections::HashMap;
@@ -13,7 +14,16 @@ use std::collections::HashMap;
 const KNOWN: [&str; 6] = ["abc", "builtins", "enum", "operator", "types", "typing"];
 
 /// What `typing`, `types`, `operator` and `collections.abc` only have from other files.
-const ELSEWHERE: [&str; 25] = [
+const ELSEWHERE: &[&str] = &[
+    "ContextManager",
+    "TypeAliasType",
+    "ParamSpecArgs",
+    "ParamSpecKwargs",
+    "get_args",
+    "get_origin",
+    "GenericAlias",
+    "UnionType",
+    "ForwardRef",
     "FrozenSet",
     "Deque",
     "DefaultDict",
@@ -45,9 +55,10 @@ const ELSEWHERE: [&str; 25] = [
 pub(super) const MAIN: &str = "__main__";
 
 /// Modules of the library with some names that only mean something to the parser.
-const PARTLY: [&str; 6] = ["collections", "collections.abc", "contextlib", "copy", "dataclasses", "functools"];
+const PARTLY: [&str; 7] =
+    ["annotationlib", "collections", "collections.abc", "contextlib", "copy", "dataclasses", "functools"];
 
-/// What a program can do instead of using a name that isn't supported yet, or a parameter.
+/// What a program can do instead of using some name that isn't supported yet, or a parameter.
 const INSTEAD: &[(&str, &str)] = &[
     ("argparse.Action", "`type=` takes any function, and what the parser gives can be changed afterwards"),
     ("logging.handlers.QueueListener", "there is only one thread, and `logger.handle(queue.get())` does the same"),
@@ -59,12 +70,30 @@ const INSTEAD: &[(&str, &str)] = &[
     ("shutil.register_archive_format", "a function of your own can make the archive without `shutil`"),
     ("shutil.rmtree(onerror)", "Python calls it old, and `onexc=` gets the error itself"),
     ("sys.executable", "a compiled program runs without Python, and `shutil.which(\"python3\")` finds one"),
-    ("sys.modules", "all imports are known before the program starts, so nothing can be added or taken out"),
+    (
+        "sys.modules sys.meta_path sys.path_hooks sys.path_importer_cache",
+        "all imports are known before the program starts, so nothing can be added or taken out",
+    ),
     (
         "sys.path",
         "`sys.path.insert(0, folder)` works above the `import` if texts, `__file__`, `os.path` and `Path` make the folder",
     ),
-    ("sys.settrace", "`typhon why` says what each line costs, and `logging` shows what a program does"),
+    (
+        "sys.settrace sys.setprofile sys.monitoring sys.addaudithook",
+        "`typhon why` says what each line costs, and `logging` shows what a program does",
+    ),
+    (
+        "sys.prefix sys.base_prefix sys.exec_prefix sys.base_exec_prefix",
+        "a compiled program runs without Python, so it isn't in a folder or an environment of it",
+    ),
+    ("sys.orig_argv", "`sys.argv` has what the program was started with"),
+    ("sys.builtin_module_names", "`typhon why` lists the modules that a program can import"),
+    ("sys.getsizeof", "an object needs less here than in Python, and `len` says how much is in it"),
+    ("sys.getrefcount", "a compiled program only counts where it has to, so nothing knows that number"),
+    ("sys.displayhook", "only the prompt of Python uses it, and `print(repr(value))` does the same"),
+    ("sys.breakpointhook", "a program can call its own function instead of `breakpoint()`"),
+    ("sys.unraisablehook", "a `try` in `__del__` gets the exception before that"),
+    ("sys.thread_info", "a program has only one thread"),
     ("types.FunctionType", "`callable(value)` says whether something can be called"),
     ("types.LambdaType", "`callable(value)` says whether something can be called"),
     ("types.MethodType", "a function inside of a method can use `self`, and an attribute can hold that function"),
@@ -74,7 +103,7 @@ const INSTEAD: &[(&str, &str)] = &[
 
 /// The help for a name that isn't supported yet, as in `os.execle` or `shutil.rmtree(onerror)`.
 pub fn instead(name: &str) -> Option<&'static str> {
-    INSTEAD.iter().find(|(later, _)| *later == name).map(|&(_, instead)| instead)
+    INSTEAD.iter().find(|(later, _)| later.split(' ').any(|later| later == name)).map(|&(_, instead)| instead)
 }
 
 /// What the names in one file stand for.
@@ -95,6 +124,8 @@ pub(super) struct Names {
     known_parts: Vec<((&'static str, Sym), Sym)>,
     /// Imported names that only mean something to the parser.
     pub helpers: Vec<(Sym, Helper)>,
+    /// Those of `typing` that aren't simply a class as a value.
+    pub specials: Vec<(Sym, Special)>,
     /// Where it sets names that could be ones for types. Nobody looks before a type mentions
     /// something that isn't there yet.
     pub later: Option<HashMap<Sym, u32>>,
@@ -202,8 +233,7 @@ impl<'a> Parser<'a> {
                     text if let Some(own) = waiting::own_name(text) => self.tree.symbols.fresh(own),
                     text if file == Source::ENUMS => self.tree.symbols.fresh(text.trim_start_matches('_')),
                     "_gather_apart" => self.tree.symbols.fresh("gather"),
-                    "_format_of_three" => self.tree.symbols.fresh("format_exception"),
-                    "_print_of_three" => self.tree.symbols.fresh("print_exception"),
+                    text if let Some(own) = tracebacks::own_name(text) => self.tree.symbols.fresh(own),
                     "_iter" => self.tree.symbols.fresh("iter"),
                     "_reversed" => self.tree.symbols.fresh("reversed"),
                     "_range" => self.tree.symbols.fresh("range"),
@@ -325,6 +355,7 @@ impl<'a> Parser<'a> {
             return;
         }
         let Some(meaning) = helper(module, name) else { return };
+        let special = special(module, name);
         for _ in 0..if inner.is_some() { 3 } else { 1 } {
             self.lexer.next(&mut self.tree.symbols);
         }
@@ -333,7 +364,15 @@ impl<'a> Parser<'a> {
         let known = self.here().known_parts.iter().find(|known| known.0 == whole).map(|known| known.1);
         let found = if let Helper::Elsewhere(module, name) = meaning {
             let file = self.source.module(module).unwrap_or(Source::FUNCTIONS);
-            Some(self.of_library(file, name))
+            let own = self.of_library(file, name);
+            // `typing.Deque` is something else than `collections.deque` as a value.
+            let other = |this: &mut Self| {
+                let sym = this.tree.symbols.fresh(this.tree.symbols.name(own));
+                this.here().known.insert(sym, own);
+                this.here().known_parts.push((whole, sym));
+                sym
+            };
+            Some(if special.is_none() { own } else { known.unwrap_or_else(|| other(self)) })
         } else {
             known
         };
@@ -343,14 +382,18 @@ impl<'a> Parser<'a> {
             self.here().helpers.push((sym, meaning));
             sym
         });
+        if let Some(special) = special.filter(|_| known.is_none()) {
+            self.here().specials.push((sym, special));
+        }
         self.ahead = Token { sym, hi: part.hi, ..self.ahead };
     }
 
     /// What Python has everywhere, even where this file has something else under the same name.
     fn built_in(&mut self, name: Sym) -> Option<Sym> {
         let text = self.tree.symbols.name(name);
-        if matches!(text, "filter" | "map") {
-            // The parser goes by the text.
+        // The parser and the checker go by the text of these.
+        let by_text = ["filter", "map", "getattr", "hasattr", "setattr", "delattr", "issubclass", "property"];
+        if by_text.contains(&text) || matches!(text, "classmethod" | "staticmethod") {
             return Some(self.tree.symbols.fresh(text));
         }
         if !name.is_shared() {
@@ -421,7 +464,15 @@ impl<'a> Parser<'a> {
             if let Some((sym, _)) = self.given_by(file, part.sym) {
                 return Ok(Token { sym, hi: self.last, ..name });
             }
-            let inner = self.source.module(&format!("{}.{text}", self.source.files()[file].module));
+            let whole = format!("{}.{text}", self.source.files()[file].module);
+            let inner = self.source.module(&whole);
+            if let Some(inner) = inner
+                && Source::is_library(file)
+                && self.source.text_of(file).contains(&format!("\nfrom {whole} import "))
+            {
+                // `os` always brings `os.path`, even if the program needs nothing that is in it.
+                self.library_file(inner)?;
+            }
             let Some(inner) = inner.filter(|&inner| self.files[inner].progress != Progress::NotYet) else {
                 if (self.in_function || self.in_type) && self.files[file].progress != Progress::Done {
                     // By the time that this is used, the file will have it.
@@ -584,6 +635,10 @@ impl<'a> Parser<'a> {
         }
         let bracket = self.eat(Kind::OpenParen);
         loop {
+            if let Some(Helper::Elsewhere(module, _)) = helper(&path, self.tree.symbols.name(self.tok.sym)) {
+                // What is in that file isn't a part of this statement.
+                self.library_file(self.source.module(module).unwrap_or(Source::FUNCTIONS))?;
+            }
             let id = self.open();
             let name = self.name("a name to import")?;
             let known_as = if self.eat(Kind::As) { self.name("a name")? } else { name };
@@ -667,6 +722,10 @@ impl<'a> Parser<'a> {
     /// Something from a module that only means something to the parser.
     fn import_known(&mut self, id: StmtId, path: &str, name: Name, known_as: Name) -> Result<()> {
         let imported = self.tree.name(name);
+        self.here().specials.retain(|known| known.0 != known_as.sym);
+        if let Some(special) = special(path, imported) {
+            self.here().specials.push((known_as.sym, special));
+        }
         match helper(path, imported) {
             // The module has this under the same name.
             None if path == "builtins" && self.in_library => self.offer(name.sym, Given::Fixed),
@@ -866,11 +925,17 @@ impl<'a> Parser<'a> {
             "_is_quiet",
             "_trace",
             "_arguments",
+            "_notes",
             "_shown_call",
+            "__cause__",
+            "__context__",
+            "__notes__",
+            "__suppress_context__",
             "__traceback__",
             "__wrapped__",
         ];
-        let is_known = self.file == Source::PRELUDE || known.contains(&text);
+        let is_of_form = || text.ends_with("__") && (self.file == self.forms() || self.file == self.annotations());
+        let is_known = self.file == Source::PRELUDE || known.contains(&text) || is_of_form();
         if !text.starts_with('_') || name.has_meaning() || is_known {
             return name;
         }
@@ -880,7 +945,7 @@ impl<'a> Parser<'a> {
             matches!(self.file, Source::FUNCTIONS | Source::BASED) || is_one("asyncio") || is_one("collections");
         // Any class can finish something when nobody needs its objects any more.
         let is_meant = |&shared: &Sym| shares || shared == Sym::GIVE_UP;
-        if let Some(shared) = Sym::OF_LIBRARY.into_iter().filter(is_meant).find(is_shared) {
+        if let Some(shared) = Sym::OF_LIBRARY.iter().copied().filter(is_meant).find(is_shared) {
             return shared;
         }
         if let Some(&own) = self.library_names.get(&name) {

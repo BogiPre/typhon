@@ -67,7 +67,7 @@ impl Checker<'_, '_> {
             return Ty::Unknown;
         }
         self.out.addresses.extend(&family);
-        family.iter().for_each(|&class| self.out.made.insert(class.into()));
+        family.iter().for_each(|&class| self.note_made(class.into()));
         Ty::Class(class)
     }
 

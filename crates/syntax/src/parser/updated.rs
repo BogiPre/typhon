@@ -9,23 +9,23 @@ use crate::texts::{Reader, scopes};
 impl<'a> Parser<'a> {
     /// If the first use of the function that starts here is in `update_wrapper`, returns variables
     /// with what it gets there.
-    pub(super) fn renamed_later(&mut self) -> Result<[Option<Name>; 4]> {
+    pub(super) fn renamed_later(&mut self) -> Result<[Option<Name>; Detail::ALL.len()]> {
         if !self.files[self.file].helpers.iter().any(|helper| helper.1 == Helper::Update) {
-            return Ok([None; 4]);
+            return Ok([None; Detail::ALL.len()]);
         }
-        let Some(reader) = Reader::new(self.source, self.file) else { return Ok([None; 4]) };
+        let Some(reader) = Reader::new(self.source, self.file) else { return Ok([None; Detail::ALL.len()]) };
         let words = &reader.words;
         let at = words.partition_point(|word| word.lo < self.ahead.lo);
         let name = reader.text(at);
         let Some(end) = scopes(words).iter().find(|scope| scope.body.start > at).map(|scope| scope.body.end) else {
-            return Ok([None; 4]);
+            return Ok([None; Detail::ALL.len()]);
         };
         let is_use = |&word: &usize| reader.text(word) == name && words[word].kind == Kind::Name;
-        let Some(first) = (end..words.len()).find(is_use) else { return Ok([None; 4]) };
+        let Some(first) = (end..words.len()).find(is_use) else { return Ok([None; Detail::ALL.len()]) };
         let calls = [Kind::Name, Kind::OpenParen, Kind::Name, Kind::Comma, Kind::Name, Kind::CloseParen];
         let is_call = calls.iter().enumerate().all(|(place, &kind)| reader.kind(first - 2 + place) == Some(kind));
         if !is_call || reader.text(first - 2) != "update_wrapper" {
-            return Ok([None; 4]);
+            return Ok([None; Detail::ALL.len()]);
         }
         // The other function has to be the same one all the time.
         let other = self.tree.symbols.known(reader.text(first + 2));
@@ -37,7 +37,7 @@ impl<'a> Parser<'a> {
                     .all(|binding| reader.text(binding.name) != reader.text(first + 2))
         });
         if !is_param {
-            return Ok([None; 4]);
+            return Ok([None; Detail::ALL.len()]);
         }
         let (lo, id) = (self.tok.lo, self.open());
         let object = self.meaning(other);

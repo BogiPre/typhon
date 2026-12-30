@@ -13,6 +13,8 @@ use super::*;
 pub(super) enum Helper {
     /// `from __future__ import annotations`
     Annotations,
+    TypeHints,
+    GetAnnotations,
     DataClass,
     Field,
     /// `_: KW_ONLY`
@@ -181,7 +183,7 @@ pub(super) fn helper(module: &str, name: &str) -> Option<Helper> {
         ("typing", "Counter") => Helper::Elsewhere("collections", "Counter"),
         ("typing", "Pattern") => Helper::Elsewhere("re", "Pattern"),
         ("typing", "Match") => Helper::Elsewhere("re", "Match"),
-        ("typing", "Any") => Helper::Container(Sym::ANY),
+        ("typing", "Any" | "TypeForm") => Helper::Container(Sym::ANY),
         ("typing", "Literal") => Helper::Container(Sym::LITERAL),
         ("typing", "LiteralString") => Helper::Container(Sym::of(Builtin::Str)),
         ("typing", "Concatenate") => Helper::Container(Sym::CONCATENATE),
@@ -191,6 +193,17 @@ pub(super) fn helper(module: &str, name: &str) -> Option<Helper> {
         ("typing", "AnyStr") => Helper::AnyStr,
         ("typing", "assert_type") => Helper::AssertType,
         ("typing", "no_type_check" | "dataclass_transform" | "disjoint_base") => Helper::Remark,
+        ("typing", "get_args") => Helper::Elsewhere("builtins.forms", "get_args"),
+        ("typing", "get_origin") => Helper::Elsewhere("builtins.forms", "get_origin"),
+        ("types", "GenericAlias") => Helper::Elsewhere("builtins.forms", "GenericAlias"),
+        ("types", "UnionType") => Helper::Elsewhere("builtins.forms", "Union"),
+        ("typing", "ParamSpecArgs") => Helper::Elsewhere("builtins.forms", "ParamSpecArgs"),
+        ("typing", "ParamSpecKwargs") => Helper::Elsewhere("builtins.forms", "ParamSpecKwargs"),
+        ("typing", "TypeAliasType") => Helper::Elsewhere("builtins.forms", "TypeAliasType"),
+        ("typing", "ContextManager") => Helper::Elsewhere("contextlib", "AbstractContextManager"),
+        ("typing", "get_type_hints") => Helper::TypeHints,
+        ("annotationlib", "get_annotations") => Helper::GetAnnotations,
+        ("annotationlib" | "typing", "ForwardRef") => Helper::Elsewhere("builtins.forms", "ForwardRef"),
         ("typing", name @ ("reveal_type" | "NoDefault" | "NoExtraItems")) => {
             let names = ["reveal_type", "NoDefault", "NoExtraItems"];
             Helper::Elsewhere("builtins.typing", names.into_iter().find(|&known| known == name)?)
@@ -210,7 +223,7 @@ pub(super) fn helper(module: &str, name: &str) -> Option<Helper> {
         ("types", "GeneratorType") => Helper::Waits(Waiting::Generator),
         ("types", "CoroutineType") => Helper::Waits(Waiting::Coroutine),
         ("types", "AsyncGeneratorType") => Helper::Waits(Waiting::AsyncGenerator),
-        ("types", "FrameType") => Helper::Elsewhere("builtins.system", "FrameType"),
+        ("types", "FrameType") => Helper::Elsewhere("builtins", "_frame"),
         ("types", "NoneType") => Helper::Nothing,
         ("types", "EllipsisType") => Helper::Elsewhere("builtins.values", "_ellipsis"),
         ("typing" | "collections.abc", "Callable") => Helper::Container(Sym::CALLABLE),
@@ -307,7 +320,7 @@ pub(super) struct Above<'a> {
     /// What takes the function and gives something else in its place, from top to bottom.
     pub wrappers: Vec<Span>,
     /// `@wraps(other)`, and the variable with the name of the other function.
-    pub renamed: [Option<Name>; 4],
+    pub renamed: [Option<Name>; Detail::ALL.len()],
     /// The property that a method sets.
     pub sets: Option<Sym>,
     /// The property that a method deletes.
@@ -425,6 +438,7 @@ impl<'a> Parser<'a> {
     /// The classes that `isinstance` asks for. `Mapping` and the like are others there than as
     /// types. Returns whether `None` is one of them too.
     pub(super) fn name_tested(&mut self, classes: ExprId) -> Result<bool> {
+        self.is_tested(classes);
         let name = match self.tree[classes] {
             Expr::Tuple(all) => {
                 let mut has_none = false;
@@ -536,6 +550,9 @@ impl<'a> Parser<'a> {
                     let class = self.any_file("BufferedIOBase");
                     self.tree.exprs[object.index()] = Expr::Name(class);
                 }
+                object
+            }
+            (Some(Helper::Container(Sym::ANY)), _) if self.source.snippet(self.tree.span(object)).ends_with("Form") => {
                 object
             }
             (Some(Helper::Optional), _) => {
@@ -1062,7 +1079,9 @@ impl<'a> Parser<'a> {
             self.after_enum(name)?;
         }
         self.tell_values(number, at);
-        self.tell_bases(number, at, &options)
+        self.tell_bases(number, at, &options)?;
+        self.note_class(name);
+        Ok(())
     }
 
     /// The type of a value that all objects of a base share. In `limit = None`, nothing else says

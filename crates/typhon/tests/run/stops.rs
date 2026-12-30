@@ -159,6 +159,18 @@ fn stops_where_python_would_go_further() {
             "depends on how they were made",
         ),
         ("import json\nprint(1)\ntext: str = json.loads('\"\\\\ud800\"')\n", "half of a surrogate pair"),
+        (
+            "from typing import get_type_hints\n\ndef outer[T](value: T) -> None:\n    \
+             def inner(other: T) -> T:\n        return other\n    \
+             print(inner(value))\n    print(get_type_hints(inner))\n\nouter(1)\n",
+            "the annotations of this are not supported yet",
+        ),
+        (
+            "from dataclasses import dataclass, fields\n\n@dataclass\nclass Early:\n    name: str\n    \
+             late: Late | None = None\n\nclass Late: ...\n\n\
+             print(fields(Early)[0].type)\nprint(fields(Early)[1].type)\n",
+            "a class that is made later",
+        ),
     ];
     let folder = std::env::temp_dir();
     for (i, (code, reason)) in cases.into_iter().enumerate() {

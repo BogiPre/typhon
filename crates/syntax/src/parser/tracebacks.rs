@@ -4,7 +4,16 @@
 use super::*;
 
 /// The functions of `traceback` that take an exception, and those for three parts of one.
-const FUNCTIONS: [(&str, &str); 2] = [("format_exception", "_format_of_three"), ("print_exception", "_print_of_three")];
+const FUNCTIONS: &[(&str, &str)] = &[
+    ("format_exception", "_format_of_three"),
+    ("format_exception_only", "_format_only"),
+    ("print_exception", "_print_of_three"),
+];
+
+/// The name of the function that one of these stands for.
+pub(super) fn own_name(text: &str) -> Option<&'static str> {
+    FUNCTIONS.iter().find(|(_, other)| *other == text).map(|(name, _)| *name)
+}
 
 impl<'a> Parser<'a> {
     /// A call of one of these functions, with what it means.

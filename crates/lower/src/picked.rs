@@ -212,6 +212,10 @@ impl Builder<'_, '_, '_> {
             Expr::Call { callee: Sym::TYPE, args } => Some(self.program.tree.args[args.start as usize].value),
             _ => None,
         };
+        if [left, right].iter().any(|&side| checked.known.is_held(checked.known.sure(checked.ty(side)))) {
+            // The class is an object there, as any other one.
+            return None;
+        }
         let is_class =
             |id: ExprId| matches!(checked.ty(id), Ty::Type(_) | Ty::ClassOf(_) | Ty::BuiltIn(_)) || of(id).is_some();
         if !is_class(left) || !is_class(right) {

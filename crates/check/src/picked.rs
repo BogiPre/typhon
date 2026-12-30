@@ -152,6 +152,10 @@ impl Checker<'_, '_> {
             let ty = self.out.types[value.index()];
             let is_one = matches!(self.out.known.sure(ty), Ty::Class(_)) && matches!(other, Ty::ClassOf(_));
             if !is_one && !matches!(other, Ty::Type(_) | Ty::BuiltIn(_) | Ty::Unknown) {
+                if self.out.known.held.is_none() {
+                    self.lacks_held(side);
+                    return true;
+                }
                 let what = format!("comparing the class of {} with this is", self.a(ty));
                 self.report(Diagnostic::unsupported(&what, self.tree.span(side)));
             }

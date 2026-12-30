@@ -94,7 +94,10 @@ impl Clues {
         for (class, wanted) in flows {
             let signed = known.functions[wanted as usize].clone();
             let (params, returns) = slots(class);
-            let result = (signed.returns != Ty::None).then_some((returns, signed.returns));
+            // Where anything is fine, one without a `return` still gives nothing but `None`.
+            let function = &tree.functions[tree.classes[class as usize].methods.0 as usize];
+            let is_free = known.fits(Ty::None, signed.returns) && gives_nothing(tree, function);
+            let result = (signed.returns != Ty::None && !is_free).then_some((returns, signed.returns));
             for ((slot, written, at), ty) in params.into_iter().zip(signed.params).chain(result) {
                 if written.is_none() {
                     self.facts.entry(slot).or_default().add(ty, name_at(source, at));

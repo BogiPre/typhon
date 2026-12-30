@@ -43,9 +43,7 @@ class _Piece:
         self.opens = opens
         self.params: list[tuple[str, str]] = []
         # Whether there are encoded words in a part of an address.
-        self.has_words = kind == "vtext" or parts is not None and any(
-            [part.has_words for part in parts]
-        )
+        self.has_words: bool = kind == "vtext" or parts is not None and any([part.has_words for part in parts])
 
 def _joined(kind: str, parts: list[_Piece], opens: bool = True) -> _Piece:
     return _Piece(kind, "".join([part.text for part in parts]), parts, True, opens)
@@ -864,11 +862,16 @@ _KINDS = {
     "content-transfer-encoding": "coding", "message-id": "id", "in-reply-to": "ids", "references": "ids",
 }
 
-# What a value of any type is as a text.
+# The text that is given for a header. Python has an error of its own for most other values.
 def _as_text(value: Any) -> str:
     if isinstance(value, str):
         return value
-    raise TypeError(f"a header can't have a value of the type '{type(value).__name__}'")
+    if value is None or isinstance(value, (list, tuple)) and len(value) == 0:
+        return ""
+    RefuseLater(isinstance(value, int), "a header with a value of this type")
+    if value == 0:
+        return ""
+    raise TypeError(f"'{type(value).__name__}' object is not subscriptable")
 
 def _made_dates(header: DateHeader, name: str, moment: datetime.datetime | None, defects: list[MessageDefect]) -> None:
     header._moment = moment
@@ -881,6 +884,8 @@ def _date_header(name: str, value: Any, is_one: bool) -> DateHeader:
     text = ""
     if isinstance(value, datetime.datetime):
         moment = value
+    elif isinstance(value, int) and value != 0:
+        raise AttributeError(f"'{type(value).__name__}' object has no attribute 'timetuple'")
     else:
         text = _as_text(value)
         if not text:
@@ -904,12 +909,10 @@ def _address_groups(value: Any) -> list[Group]:
     if isinstance(value, (list, tuple)):
         found: list[Group] = []
         for item in value:
-            if isinstance(item, (Address, Group)):
-                found.extend(_address_groups(item))
-            else:
-                _as_text(5 if isinstance(item, str) else item)
+            RefuseLater(isinstance(item, (Address, Group)), "a list with something else than addresses in a header")
+            found.extend(_address_groups(item))
         return found
-    _as_text(value)
+    RefuseLater(False, "a header for addresses with a value of this type")
     return []
 
 def _address_header(name: str, value: Any, kind: str) -> AddressHeader:

@@ -97,6 +97,7 @@ impl<'a> Parser<'a> {
         self.tree.classes.push(class);
         self.last_defined = Some(name.sym);
         self.close(id, StmtKind::Class(number));
+        self.note_class(name);
         Ok(())
     }
 
@@ -297,8 +298,7 @@ impl<'a> Parser<'a> {
 
     /// Whether the program has this name somewhere.
     pub(super) fn mentions(&self, name: &str) -> bool {
-        let files = (0..self.source.files().len()).filter(|&file| !Source::is_library(file));
-        files.into_iter().any(|file| self.source.text_of(file).contains(name))
+        crate::texts::mentions(self.source, name)
     }
 
     /// Notes what the next line in the body of a class is.

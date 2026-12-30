@@ -388,7 +388,7 @@ impl<'t> Checker<'t, '_> {
         if self.current.is_some() {
             self.out.calls.call(function);
         }
-        self.out.made.insert(class);
+        self.note_made(class);
         Ty::Class(class as u16)
     }
 
@@ -452,7 +452,7 @@ impl<'t> Checker<'t, '_> {
                 }
             }
         }
-        self.out.made.insert(class);
+        self.note_made(class);
         if self.is_timed(function) {
             // The function around it only exists to run this one.
             self.out.calls.call(function);
@@ -522,7 +522,7 @@ impl<'t> Checker<'t, '_> {
         let variable = &self.variables[number as usize];
         let (declared, first) = (variable.ty, variable.first);
         if let Some(cell) = cell {
-            self.out.made.insert(cell);
+            self.note_made(cell);
             if !self.flow.has(number) || self.caught.contains(&name.sym) {
                 self.out.late.insert(cell);
             }

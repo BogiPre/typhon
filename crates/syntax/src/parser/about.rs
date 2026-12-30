@@ -14,7 +14,7 @@ pub(super) struct LastFunction {
     /// The statement that gives a variable the function, if it is one inside of other code.
     pub made: Option<StmtId>,
     /// The variables that have what it got from another function.
-    pub given: [Option<Name>; 4],
+    pub given: [Option<Name>; Detail::ALL.len()],
     /// The next statement.
     pub next: StmtId,
 }
@@ -43,11 +43,21 @@ impl Parser<'_> {
 
     /// `@wraps(object)`: what the function gets from the other one. `id` is the statement for the
     /// first of them.
-    pub(super) fn names_of_wrapped(&mut self, id: StmtId, object: ExprId, lo: u32) -> Result<[Option<Name>; 4]> {
+    pub(super) fn names_of_wrapped(
+        &mut self,
+        id: StmtId,
+        object: ExprId,
+        lo: u32,
+    ) -> Result<[Option<Name>; Detail::ALL.len()]> {
         let mut id = Some(id);
-        let mut names = [None; 4];
+        let mut names = [None; Detail::ALL.len()];
         for (what, name) in Detail::ALL.into_iter().zip(&mut names) {
-            if what != Detail::Name && !self.mentions(self.tree.symbols.name(what.sym())) {
+            let is_asked = match what {
+                Detail::Name => true,
+                Detail::Place => self.has_annotations,
+                _ => self.mentions(self.tree.symbols.name(what.sym())),
+            };
+            if !is_asked {
                 continue;
             }
             let id = id.take().unwrap_or_else(|| self.open());

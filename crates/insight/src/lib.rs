@@ -11,6 +11,7 @@ pub mod effects;
 mod loops;
 mod raises;
 mod strict;
+mod types;
 mod uncaught;
 pub mod words;
 

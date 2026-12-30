@@ -182,7 +182,10 @@ impl Checker<'_, '_> {
         for number in 0..module as usize {
             let code = &self.tree.functions[number];
             let outer = code.inner.and_then(|inner| inner.outer);
-            let is_made = [Some(number as u32), outer].into_iter().flatten().any(|f| self.lessons.written.has(f));
+            let is_made = [Some(number as u32), outer]
+                .into_iter()
+                .flatten()
+                .any(|f| self.lessons.written.has(f) || self.tree.noted.contains(&f));
             if is_made || code.remarks.is_split {
                 self.defined[number] = 0;
             }

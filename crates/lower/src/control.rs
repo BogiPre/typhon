@@ -10,7 +10,7 @@ use std::ops::Range;
 use typhon_base::Span;
 use typhon_check::{Place, Ty, Use};
 use typhon_ir::*;
-use typhon_syntax::{CompareOp, Expr, ExprId, Name, Pause, Stmt, StmtId, StmtKind, Sym};
+use typhon_syntax::{Builtin, CompareOp, Expr, ExprId, Name, Pause, Stmt, StmtId, StmtKind, Sym};
 
 /// What decides if a loop goes around again.
 enum Repeat {
@@ -219,6 +219,10 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
                 number
             }
             Use::Class(class) => return self.int(self.program.shape_of_class(class).0.into()),
+            // The only one with a class in the library.
+            Use::Builtin(Builtin::Range) if let Some(class) = self.program.checked.known.range => {
+                return self.int(self.program.shape_of_class(class).0.into());
+            }
             _ => unreachable!("the checker rejects functions used as values"),
         };
         let value = self.vars[slot as usize];

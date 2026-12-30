@@ -27,6 +27,7 @@ use functions::slot_for;
 use hints::Origin;
 pub(crate) use mixes::Mixes;
 pub use mixes::Mixing;
+use notes::gives_nothing;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

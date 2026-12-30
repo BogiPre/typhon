@@ -1,5 +1,5 @@
 //! What a program does without a word about it: it looks for signals that have come, if it has
-//! functions for them, and calls what `atexit` knows at its end.
+//! functions for them, and calls what `sys.excepthook` has and what `atexit` knows at its end.
 
 use super::*;
 
@@ -42,11 +42,16 @@ impl Parser<'_> {
         }
     }
 
-    /// The last statement of the program.
+    /// The last statements of the program.
     pub(super) fn at_exit(&mut self) {
-        if let Some(run) = self.hidden_function("atexit", "_run_exitfuncs") {
+        const HOOKS: &str = "builtins.hooks";
+        let hook = self.hidden_function(HOOKS, "_run_excepthook");
+        let first = hook.or_else(|| self.hidden_function(HOOKS, "_show_uncaught"));
+        let functions = self.hidden_function("atexit", "_run_exitfuncs");
+        let last = [first, functions, self.hidden_function(HOOKS, "_end_after_hook")];
+        if last.iter().any(Option::is_some) {
             self.tree.at_exit = Some(self.next_stmt());
-            self.call_hidden(run);
+            last.into_iter().flatten().for_each(|run| self.call_hidden(run));
         }
     }
 }

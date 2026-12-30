@@ -186,6 +186,7 @@ impl<'a> Parser<'a> {
             return self.call_of_operator();
         }
         let value = self.function_of(
+            "<lambda>",
             |this, params| {
                 this.advance();
                 for param in operator.params() {

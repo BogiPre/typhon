@@ -369,6 +369,8 @@ impl<'b, 'c> Builder<'b, 'c, '_> {
     }
 
     pub fn new_object(&mut self, shape: Shape, ty: Type) -> Val {
+        let is_known = |class| self.program.is_made(class) || !self.can_run;
+        assert!(self.program.class_with(shape).is_none_or(is_known), "code that runs makes it");
         let number = self.int(shape.0.into());
         let args = self.list(&[number]);
         self.emit(Op::Runtime(Routine::New, args), ty)

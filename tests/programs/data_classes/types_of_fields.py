@@ -1,4 +1,5 @@
-"""The type of a field is only there as a text."""
+"""The type of a field is a value, or a text if it is written as one."""
+
 from dataclasses import dataclass, fields
 
 

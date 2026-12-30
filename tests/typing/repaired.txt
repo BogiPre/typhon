@@ -39,11 +39,13 @@ dicts_and_sets/open_in_lists: 0 repaired, 0 left
 dicts_and_sets/open_objects: 0 repaired, 1 left
   line 77: nothing says what `K` of `defaultdict` is here (for example, `defaultdict[int, list[int]](...)`)
 exceptions/exits: 0 repaired, 0 left
+exceptions/frames_and_views: 0 repaired, 0 left
 exceptions/tracebacks: 0 repaired, 0 left
 exceptions/uncaught_after_types: 0 repaired, 0 left
 functions/callbacks: 0 repaired, 0 left
 functions/formats_from_parameters: 0 repaired, 0 left
 functions/functions_as_values: 0 repaired, 0 left
+functions/functions_passed_on: 0 repaired, 0 left
 functions/helpers: 0 repaired, 4 left
   line 37: nothing says what type `rows` has (nobody calls the function, so only you can tell)
   line 41: nothing says what type `nested` has (nobody calls the function, so only you can tell)

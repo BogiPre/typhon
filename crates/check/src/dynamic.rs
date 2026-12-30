@@ -630,6 +630,7 @@ impl Checker<'_, '_> {
         };
         let mut fitting = self.out.known.alternatives(whole);
         for ty in fitting.clone() {
+            fitting.extend(self.below_with(ty, need));
             // A member of an enum can also do what its number or text can, and a named tuple what
             // a tuple can.
             let plain = self.plain_type(ty);
@@ -725,6 +726,18 @@ impl Checker<'_, '_> {
         let has = |class: u16, hook| self.out.known.classes[class as usize].method(hook).is_some();
         matches!((ty, need), (Ty::Class(class), Need::Member(..))
             if !self.gives(ty, need) && (has(class, Sym::GET_ATTR) || has(class, Sym::GET_ATTRIBUTE)))
+    }
+
+    /// The classes below one that have what is needed, although it doesn't have that itself.
+    fn below_with(&self, ty: Ty, need: Need) -> Vec<Ty> {
+        let (Ty::Class(class), Need::Member(..)) = (ty, need) else { return vec![] };
+        if self.gives(ty, need) || self.may_give(ty, need) {
+            return vec![];
+        }
+        let known = &self.out.known;
+        let gives = |&class: &u16| self.gives(Ty::Class(class), need);
+        let first = |&class: &u16| gives(&class) && !known.above(class).skip(1).any(|above| gives(&above));
+        known.family(class).skip(1).filter(first).map(Ty::Class).collect()
     }
 
     /// Whether values of a type have what is needed.

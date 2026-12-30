@@ -2,7 +2,7 @@
 # Weak references: ways to an object that don't keep it.
 import atexit
 import sys
-from traceback import format_exception
+from traceback import _whole
 from typing import Callable, Iterable, Iterator, Self
 def WeakObject[T](address: int) -> T: ...
 def WeakStage() -> int: ...
@@ -49,7 +49,7 @@ def _ended(address: int) -> None:
         try:
             call()
         except BaseException as error:
-            text = "".join(format_exception(error, chain=False))
+            text = _whole(error, chain=False)
             print(f"Exception ignored while calling weakref callback:\n{text}", end="", file=sys.stderr)
 
 class ReferenceType[Weak]:
@@ -781,7 +781,7 @@ def _run_at_exit() -> None:
         try:
             _waiting[last].run()
         except Exception as error:
-            print("".join(format_exception(error)), end="", file=sys.stderr)
+            print(_whole(error), end="", file=sys.stderr)
     # Nothing waits any more for what goes away from now on.
     _numbers[0] = -1
 

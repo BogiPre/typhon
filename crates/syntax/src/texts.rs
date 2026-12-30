@@ -22,6 +22,23 @@ pub struct Code {
     pub compiled: Option<(String, String)>,
 }
 
+/// Whether the code of the user has a name, also in a text that is only this name, as in
+/// `getattr(f, "name")`. Comments and other texts don't count.
+pub fn mentions(source: &Source, name: &str) -> bool {
+    let mut own = (0..source.files().len()).filter(|&file| !Source::is_library(file));
+    own.any(|file| {
+        let is_it = |reader: Reader| {
+            (0..reader.words.len()).any(|at| match reader.words[at].kind {
+                Kind::Name => reader.text(at) == name,
+                Kind::Str => reader.text(at).trim_matches(['"', '\'']) == name,
+                _ => false,
+            })
+        };
+        // The parser says what is wrong with a file without words.
+        source.text_of(file).contains(name) && Reader::new(source, file).is_none_or(is_it)
+    })
+}
+
 /// What an argument is.
 pub enum Found {
     Code(Code),

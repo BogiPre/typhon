@@ -93,7 +93,7 @@ pub(crate) const NO_FUNCTION: Function = Function {
         is_again: false,
         is_overload: false,
         never_ends: false,
-        renamed: [None; 4],
+        renamed: [None; Detail::ALL.len()],
         forwards: None,
         sees_call: false,
         is_manager: false,
@@ -276,12 +276,13 @@ impl<'a> Parser<'a> {
         read_params: impl FnOnce(&mut Self, &mut Vec<Param>) -> Result<()>,
         read_value: impl FnOnce(&mut Self, &[Param]) -> Result<ExprId>,
     ) -> Result<ExprId> {
-        self.function_of(read_params, |_, _| Ok(()), read_value)
+        self.function_of("<lambda>", read_params, |_, _| Ok(()), read_value)
     }
 
-    /// The same with statements of its own before the value.
+    /// The same with a name for tracebacks, and with statements of its own before the value.
     pub(super) fn function_of(
         &mut self,
+        name: &'static str,
         read_params: impl FnOnce(&mut Self, &mut Vec<Param>) -> Result<()>,
         before: impl FnOnce(&mut Self, &[Param]) -> Result<()>,
         read_value: impl FnOnce(&mut Self, &[Param]) -> Result<ExprId>,
@@ -289,7 +290,7 @@ impl<'a> Parser<'a> {
         let (lo, id, number) = (self.tok.lo, self.open(), self.new_function());
         let (start, defaults) = (self.add(Expr::Skip(ExprId::PLACEHOLDER), lo), self.defaults.len());
         let outer = self.enter_function();
-        let name = Name { sym: self.tree.symbols.fresh("<lambda>"), at: lo };
+        let name = Name { sym: self.tree.symbols.fresh(name), at: lo };
         let mut params = vec![itself(name)];
         read_params(self, &mut params)?;
         self.sees_scope = false;

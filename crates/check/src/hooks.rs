@@ -295,7 +295,10 @@ impl Checker<'_, '_> {
             (_, &[_, Arg { value, .. }]) if matches!(self.tree[first], Expr::Name(Sym::OBJECT)) => Some(value),
             (Ty::Super(class), [_]) if !self.out.known.classes[class as usize].base.is_some_and(has) => {
                 let own = self.own_name()?;
-                self.lessons.replies.push(Reply::Name(first, own));
+                // An early look leaves the call as it is, and then this has to stay as well.
+                if !self.lessons.is_early {
+                    self.lessons.replies.push(Reply::Name(first, own));
+                }
                 Some(first)
             }
             _ => None,

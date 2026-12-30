@@ -269,6 +269,7 @@ impl<'t, 'a> Checker<'t, 'a> {
             gets: Default::default(),
             notes: Default::default(),
             made: Default::default(),
+            makers: vec![],
             gives_new: Default::default(),
             counts_calls: false,
             no_init: Default::default(),

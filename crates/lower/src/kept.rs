@@ -438,7 +438,7 @@ impl<'c, 'a> Builder<'_, 'c, 'a> {
         }
         let item = if let [(_, item)] = ends[..] { item } else { self.join_ends(ends) };
         let mut changes = Mutations::default();
-        self.add_changes_of_next(class, &mut changes);
+        steps.iter().for_each(|&step| changes.any.add_all(self.program.objects.changes(step)));
         self.forget_all(&changes);
         (item, self.emit(Op::Get(object, self.offset(shape, STATE)), Type::Int))
     }

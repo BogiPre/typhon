@@ -5,6 +5,7 @@
 
 use super::data::{Attribute, Options};
 use super::*;
+use crate::texts::{Reader, starts_statement};
 
 /// What Python calls the table.
 pub(super) const TABLE: &str = "__dataclass_fields__";
@@ -36,32 +37,77 @@ pub(super) fn asks_for_fields(text: &str) -> bool {
 }
 
 /// An annotation in the way in which Python writes it again, if it only has simple parts.
-fn written_again(text: &str) -> Option<String> {
+pub(super) fn written_again(text: &str) -> Option<String> {
     let (mut again, mut rest) = (String::new(), text.trim());
+    // Whether each open bracket is behind a name, and how many commas are in it so far.
+    let mut open: Vec<(bool, u32)> = vec![];
+    let is_in_name = |c: char| c == '_' || c.is_alphanumeric();
     while let Some(first) = rest.chars().next() {
         let mut end = first.len_utf8();
+        let is_start = again.is_empty() || again.ends_with(['[', ' ']);
         match first {
-            ' ' => {}
-            '[' | ']' | '.' => again.push(first),
-            ',' if !rest[1..].trim_start().starts_with(']') => again += ", ",
+            ' ' | '\n' => {}
+            '[' => {
+                open.push((!is_start, 0));
+                again.push('[');
+            }
+            ']' => {
+                open.pop()?;
+                again.push(']');
+            }
+            ',' => {
+                let (is_index, commas) = open.last_mut()?;
+                *commas += 1;
+                let is_last = rest[1..].trim_start().starts_with(']');
+                again += if !is_last { ", " } else { [",", ""][(!*is_index || *commas > 1) as usize] };
+            }
             '|' => again += " | ",
-            '"' | '\'' => {
-                let inner = rest[1..].split(first).next()?;
-                if inner.contains(['"', '\'', '\\']) || rest.len() < inner.len() + 2 {
+            '-' if is_start => again.push('-'),
+            '(' if is_start && rest.starts_with("()") => {
+                again += "()";
+                end = 2;
+            }
+            '.' if is_start && rest.starts_with("...") => {
+                again += "...";
+                end = 3;
+            }
+            '.' if again.ends_with(is_in_name) => again.push('.'),
+            '"' | '\'' if is_start || again.ends_with('b') => {
+                let inner = rest[1..].split(first).next().filter(|inner| rest.len() > inner.len() + 1)?;
+                if inner.contains(['\\', '\n']) {
                     return None;
                 }
-                again += &format!("'{inner}'");
+                let quote = if inner.contains('\'') { '"' } else { '\'' };
+                again.extend([quote, quote]);
+                again.insert_str(again.len() - 1, inner);
                 end = inner.len() + 2;
             }
-            _ if first == '_' || first.is_alphabetic() => {
-                end = rest.find(|c: char| c != '_' && !c.is_alphanumeric()).unwrap_or(rest.len());
+            _ if first.is_ascii_digit() && (is_start || again.ends_with('-')) => {
+                end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+                if first == '0' && end > 1 || rest[end..].starts_with(|c| c == '.' || is_in_name(c)) {
+                    return None;
+                }
+                again += &rest[..end];
+            }
+            _ if (first == '_' || first.is_alphabetic()) && (is_start || again.ends_with('.')) => {
+                end = rest.find(|c: char| !is_in_name(c)).unwrap_or(rest.len());
+                if rest[end..].starts_with(['"', '\'']) && &rest[..end] != "b" {
+                    return None;
+                }
                 again += &rest[..end];
             }
             _ => return None,
         }
         rest = &rest[end..];
     }
-    Some(again)
+    open.is_empty().then_some(again)
+}
+
+/// What is in an annotation that is only a text.
+pub(super) fn in_quotes(text: &str) -> Option<&str> {
+    let quote = text.chars().next().filter(|first| matches!(first, '"' | '\''))?;
+    let inner = text[1..].strip_suffix(quote)?;
+    (!inner.contains([quote, '\\'])).then_some(inner)
 }
 
 impl<'a> Parser<'a> {
@@ -161,13 +207,7 @@ impl<'a> Parser<'a> {
         let Attribute { param, options, .. } = *attribute;
         let missing = self.of_library(self.dataclasses(), "MISSING");
         let name = self.name_as_text(param.name, at);
-        let ty = match self.type_as_text(param.name) {
-            Some(text) => self.text(text.into(), at),
-            None => {
-                self.tree.typed_field.get_or_insert(param.name);
-                self.add(Expr::NoneValue, at)
-            }
-        };
+        let ty = self.type_in_field(attribute, at);
         let (mut default, mut factory) = (Expr::Name(missing), Expr::Name(missing));
         match param.default.map(|value| self.tree[value]) {
             Some(Expr::Call { callee, .. }) => factory = Expr::Name(callee),
@@ -197,23 +237,82 @@ impl<'a> Parser<'a> {
         self.call_with(field, &values, at)
     }
 
-    /// The type of a field, if it is a text in Python. That is what `from __future__ import
-    /// annotations` makes of all types.
-    fn type_as_text(&mut self, name: Name) -> Option<String> {
-        let is_text = self.here().helpers.iter().any(|helper| helper.1 == Helper::Annotations);
-        let start = self.tree.name_span(name).hi as usize;
-        let rest = self.source.padded()[start..].trim_start().strip_prefix(':')?;
-        let mut depth = 0;
-        let end = rest.find(|c: char| {
-            depth += (c == '[') as i32 - (c == ']') as i32;
-            depth == 0 && matches!(c, '=' | '\n' | '#' | ';')
-        });
-        let again = written_again(&rest[..end.unwrap_or(rest.len())].replace('\n', " "))?;
-        if is_text {
-            return Some(again);
+    /// What `field.type` gives.
+    fn type_in_field(&mut self, attribute: &Attribute, at: u32) -> ExprId {
+        let name = attribute.param.name;
+        let written = self.type_after(name);
+        let text = written.and_then(|span| self.type_as_text(span));
+        let is_text = text.is_some();
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            return self.text(text.into(), at);
         }
-        let inner = again.strip_prefix('\'')?.strip_suffix('\'')?;
-        (!inner.contains('\'')).then(|| inner.to_string())
+        if !self.source.needs_forms() {
+            self.tree.typed_field.get_or_insert(name);
+            return self.add(Expr::NoneValue, at);
+        }
+        let known = written.filter(|&span| {
+            let is_refused = is_text || attribute.is_passed || self.source.refused().contains(&span);
+            !is_refused && !self.names_later(span, at)
+        });
+        let Some(span) = known else {
+            let refused = self.of_library(self.dataclasses(), "_NO_VALUE");
+            return self.add(Expr::Name(refused), at);
+        };
+        self.tree.read_as_values.push(span);
+        match self.read_again(span) {
+            Ok(value) => {
+                let callee = self.of_library(Source::VALUES, "_as_any");
+                self.call_with(callee, &[value], at)
+            }
+            Err(problem) => {
+                self.source.refuse(span);
+                self.note(*problem);
+                self.add(Expr::NoneValue, at)
+            }
+        }
+    }
+
+    /// Whether a type names something that isn't there when the class at `at` is made, which ends
+    /// here. Python has a `ForwardRef` for it.
+    fn names_later(&self, ty: Span, at: u32) -> bool {
+        let Some(reader) = Reader::new(self.source, self.file) else { return true };
+        let is_set = |name: usize| match reader.kind(name + 1) {
+            _ if name > 0 && (reader.kind(name - 1) == Some(Kind::Class) || reader.text(name - 1) == "type") => true,
+            Some(Kind::Assign | Kind::Colon) => starts_statement(&reader.words, name),
+            _ => false,
+        };
+        let is_later = |&name: &usize| reader.words[name].lo == at || reader.words[name].lo > self.last;
+        let mut names = (0..reader.words.len()).filter(|&word| reader.kind(word) == Some(Kind::Name));
+        let is_in_type = |&name: &usize| ty.lo <= reader.words[name].lo && reader.words[name].hi <= ty.hi;
+        let is_whole = |&name: &usize| name.checked_sub(1).is_none_or(|before| reader.text(before) != ".");
+        let named: Vec<&str> =
+            names.clone().filter(is_in_type).filter(is_whole).map(|name| reader.text(name)).collect();
+        names.any(|name| is_later(&name) && is_set(name) && named.contains(&reader.text(name)))
+    }
+
+    /// Where the user wrote the type of a field.
+    fn type_after(&self, name: Name) -> Option<Span> {
+        let mut code = self.lexer.skim(self.tree.name_span(name).hi).skip_while(|part| part.1 == b' ');
+        let (colon, ..) = code.next().filter(|part| part.1 == b':')?;
+        let end = code.find(|&(_, byte, depth)| depth == 0 && matches!(byte, b'=' | b'\n' | b'#' | b';'));
+        let (start, end) = (colon + 1, end.map_or(self.source.range(self.file).end, |end| end.0));
+        let text = &self.source.padded()[start..end];
+        let start = start + text.len() - text.trim_start().len();
+        Some(self.source.before_types(Span::new(start as u32, (start + text.trim().len()) as u32)))
+    }
+
+    /// Whether `from __future__ import annotations` makes a text of each annotation in this file.
+    pub(super) fn has_texts_for_types(&self) -> bool {
+        self.files[self.file].helpers.iter().any(|helper| helper.1 == Helper::Annotations)
+    }
+
+    /// The type of a field, if it is a text in Python. That text is empty if it isn't known.
+    fn type_as_text(&self, written: Span) -> Option<String> {
+        let text = self.source.snippet(written);
+        match self.has_texts_for_types() {
+            true => Some(written_again(text).unwrap_or_default()),
+            false => in_quotes(text).map(str::to_string),
+        }
     }
 
     /// Whether `name = ...` calls `make_dataclass`, if the parser is at the `=`.
@@ -273,7 +372,9 @@ impl<'a> Parser<'a> {
         });
         self.last_defined = Some(name.sym);
         self.close(id, StmtKind::Class(number));
-        self.tell_bases(number, first, &[])
+        self.tell_bases(number, first, &[])?;
+        self.note_class(name);
+        Ok(())
     }
 
     /// `["i", ("j", int), ("k", int, 3)]`

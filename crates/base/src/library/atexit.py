@@ -1,7 +1,9 @@
 # Functions that run when the program ends, the last one first.
 import sys
-from traceback import format_exception
+from builtins.hooks import _end_after_hook, _show_uncaught
 from typing import Any, Callable
+
+def ErrorTrace(error: BaseException) -> str: ...
 
 class _AtExit:
     def __init__(self, function: object, run: Callable[[], Any]) -> None:
@@ -37,5 +39,4 @@ def _run_exitfuncs() -> None:
         try:
             entry.run()
         except BaseException as error:
-            text = "".join(format_exception(error, chain=False))
-            print(f"Exception ignored in atexit callback:\n{text}", end="", file=sys.stderr)
+            print(f"Exception ignored in atexit callback:\n{ErrorTrace(error)}", end="", file=sys.stderr)

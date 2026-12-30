@@ -1,0 +1,43 @@
+error[E0203]: Python would print the address of a `TracebackType`
+   --> tests/errors/exceptions/hook_wrong.py:11:24
+    |
+ 11 |     print(kind, error, trace)
+    |                        ^^^^^ different in every run
+    |
+help: print its attributes, or give the class a `__repr__`
+
+error[E0203]: Python would print the address of a `FrameType`
+   --> tests/errors/exceptions/hook_wrong.py:16:32
+    |
+ 16 |         print(trace.tb_lineno, trace.tb_frame, trace.tb_next)
+    |                                ^^^^^^^^^^^^^^ different in every run
+    |
+help: print its attributes, or give the class a `__repr__`
+
+error[E0203]: Python would print the address of a `TracebackType`
+   --> tests/errors/exceptions/hook_wrong.py:16:48
+    |
+ 16 |         print(trace.tb_lineno, trace.tb_frame, trace.tb_next)
+    |                                                ^^^^^^^^^^^^^ different in every run
+    |
+help: print its attributes, or give the class a `__repr__`
+
+error[E0201]: expected a `Callable[[type[BaseException], BaseException, TracebackType | None], object]`, found a `Callable[[type[BaseException], BaseException], None]`
+   --> tests/errors/exceptions/hook_wrong.py:19:18
+    |
+ 19 | sys.excepthook = too_few
+    |                  ^^^^^^^ this is a `Callable[[type[BaseException], BaseException], None]`
+
+error[E0201]: expected a `Callable[[type[BaseException], BaseException, TracebackType | None], object]`, found a `Callable[[int, BaseException, TracebackType | None], None]`
+   --> tests/errors/exceptions/hook_wrong.py:20:18
+    |
+ 20 | sys.excepthook = other_types
+    |                  ^^^^^^^^^^^ this is a `Callable[[int, BaseException, TracebackType | None], None]`
+
+error[E0201]: expected a `Callable[[type[BaseException], BaseException, TracebackType | None], object]`, found `None`
+   --> tests/errors/exceptions/hook_wrong.py:22:18
+    |
+ 22 | sys.excepthook = None
+    |                  ^^^^ this is `None`
+
+6 errors in tests/errors/exceptions/hook_wrong.py

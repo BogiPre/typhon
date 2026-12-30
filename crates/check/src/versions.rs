@@ -609,9 +609,21 @@ impl Checker<'_, '_> {
                 }
                 continue;
             }
+            if let (Expr::Spread(items), false) = (&tree[arg.value], is_rest) {
+                // `*error_info()` is one argument for each part of a tuple.
+                let Some(parts) = known.parts(self.out.types[items.index()]) else { return false };
+                for (at, &part) in (position..).zip(parts) {
+                    let has_place = |param: &Param| matches!(param.given, Given::ByPlace | Given::ByPlaceOrName);
+                    if !params.get(at).is_some_and(has_place) || !known.fits(part, wanted[at]) {
+                        return false;
+                    }
+                    given[at] = true;
+                }
+                place = position + parts.len();
+                continue;
+            }
             let wanted = wanted[position];
             let (found, wanted) = match tree[arg.value] {
-                Expr::Spread(_) if !is_rest => return false,
                 Expr::Spread(items) => (known.item(self.out.types[items.index()]), known.item(wanted)),
                 _ if is_rest => (Some(self.out.types[arg.value.index()]), known.item(wanted)),
                 _ if params[position].given == Given::Others => {

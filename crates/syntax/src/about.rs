@@ -1,5 +1,5 @@
-//! What Python knows about each class and each function: `__name__`, `__qualname__`, `__module__`
-//! and `__doc__`.
+//! What Python knows about each class and each function: `__name__`, `__qualname__`, `__module__`,
+//! `__doc__`, and where the library finds its annotations.
 
 use crate::tree::{Arg, Class, ClassKind, ExprId, Like, Name, StmtKind, Tree};
 use crate::{Expr, Gives, Sym};
@@ -15,6 +15,8 @@ pub enum Detail {
     Module,
     /// `__doc__`
     Doc,
+    /// Where it starts, for `__annotations__`. The library knows the annotations of each place.
+    Place,
 }
 
 /// The answer for one of them.
@@ -31,7 +33,9 @@ pub enum Fact {
 }
 
 impl Detail {
-    pub const ALL: [Detail; 4] = [Detail::Name, Detail::Qualified, Detail::Module, Detail::Doc];
+    const NAMES: [&str; 5] = ["__name__", "__qualname__", "__module__", "__doc__", "__annotations__"];
+
+    pub const ALL: [Detail; 5] = [Detail::Name, Detail::Qualified, Detail::Module, Detail::Doc, Detail::Place];
 
     pub fn named(name: Sym) -> Option<Detail> {
         Detail::ALL.into_iter().find(|about| about.sym() == name)
@@ -39,8 +43,7 @@ impl Detail {
 
     /// The same for the text of a name.
     pub fn in_text(name: &str) -> Option<Detail> {
-        let names = ["__name__", "__qualname__", "__module__", "__doc__"];
-        names.iter().position(|&known| known == name).map(|at| Detail::ALL[at])
+        Detail::NAMES.iter().position(|&known| known == name).map(|at| Detail::ALL[at])
     }
 
     /// How a call of [`Builtin::Named`] says which one it means.
@@ -58,8 +61,13 @@ impl Detail {
 
     /// What reading it from an object of this class gives.
     pub fn missing_in(self, class: &str) -> Fact {
-        let name = if self == Detail::Name { "__name__" } else { "__qualname__" };
-        Fact::Missing(format!("'{class}' object has no attribute '{name}'"))
+        let problem = format!("'{class}' object has no attribute '{}'", Detail::NAMES[self as usize]);
+        if self == Detail::Place { Fact::Text(format!("-{problem}")) } else { Fact::Missing(problem) }
+    }
+
+    /// The place of a class that is built in. The library fails with this text where Python does.
+    pub fn no_place(class: &str) -> Fact {
+        Fact::Text(format!("-type object '{class}' has no attribute '__annotations__'"))
     }
 
     pub fn sym(self) -> Sym {
@@ -68,6 +76,7 @@ impl Detail {
             Detail::Qualified => Sym::DUNDER_QUALNAME,
             Detail::Module => Sym::DUNDER_MODULE,
             Detail::Doc => Sym::DUNDER_DOC,
+            Detail::Place => Sym::DUNDER_ANNOTATIONS,
         }
     }
 }
@@ -84,7 +93,22 @@ fn name_of_kept(name: &str) -> Option<Fact> {
     }
 }
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
+    /// The name of a class in `collections.abc` whose objects say that they have another class.
+    pub fn abstract_name(&self, class: &Class) -> Option<&'a str> {
+        let name = self.name(class.name);
+        (class.file as usize == Source::FUNCTIONS && name_of_kept(name).is_some()).then_some(name)
+    }
+
+    /// What a class says that the program names, and not one of its objects.
+    pub fn about_written_class(&self, class: &Class, what: Detail) -> Fact {
+        match (what, self.abstract_name(class)) {
+            (Detail::Name | Detail::Qualified, Some(name)) => Fact::Text(name.into()),
+            (Detail::Module, Some(_)) => Fact::Text("collections.abc".into()),
+            _ => self.about_class(class, what),
+        }
+    }
+
     pub fn about_class(&self, class: &Class, what: Detail) -> Fact {
         let is_library = Source::is_library(class.file as usize);
         let own = self.shared[class.shared.range()].iter().find(|shared| shared.name.sym == what.sym());
@@ -95,22 +119,39 @@ impl Tree<'_> {
             (Detail::Doc, Some(Expr::NoneValue)) if !self.is_put(what.sym()) => Fact::Nothing,
             (Detail::Module | Detail::Doc, Some(_)) => Fact::Own,
             (Detail::Name | Detail::Qualified, _)
-                if class.file as usize == Source::FUNCTIONS
-                    && let Some(name) = name_of_kept(self.name(class.name)) =>
+                if let Some(name) = self.abstract_name(class).and_then(name_of_kept) =>
             {
                 name
             }
             _ if is_library && self.is_without_name(class) => Fact::Unknown,
             (Detail::Name, _) => Fact::Text(self.name(class.name).into()),
-            (Detail::Qualified, _) => Fact::Text(self.name_of_class(class.name).into_owned()),
-            (Detail::Module, _) => Fact::Text(self.module_of(class.file).into()),
+            (Detail::Qualified, _) => Fact::Text(self.qualified_name(class.name).into_owned()),
+            (Detail::Module, _) => Fact::Text(self.module_of_class(class.file, self.name(class.name)).into()),
             (Detail::Doc, _) => self.doc_of_class(class),
+            (Detail::Place, _)
+                if is_library && self.module_of_class(class.file, self.name(class.name)) == "builtins" =>
+            {
+                Detail::no_place(self.name(class.name))
+            }
+            (Detail::Place, _) if is_library => Fact::Unknown,
+            (Detail::Place, _) => Fact::Text(class.name.at.to_string()),
         }
     }
 
     /// Whether this is a class of the library that Python does in another way.
     fn is_without_name(&self, class: &Class) -> bool {
-        const LIKE_PYTHON: [&str; 13] = [
+        const LIKE_PYTHON: [&str; 24] = [
+            "_AnnotatedAlias",
+            "_AnyMeta",
+            "_CallableGenericAlias",
+            "_CallableType",
+            "_GenericAlias",
+            "_LiteralGenericAlias",
+            "_SpecialForm",
+            "_SpecialGenericAlias",
+            "_TupleType",
+            "_TypeFormForm",
+            "_TypedCacheSpecialForm",
             "_ArgumentGroup",
             "_AsCompletedIterator",
             "_GatheringFuture",
@@ -125,8 +166,10 @@ impl Tree<'_> {
             "_tee",
             "_wave_params",
         ];
+        // Such as `_DateHeader`, which only adds the name to a `DateHeader`.
+        let is_named = |name: &str| class.base.is_some_and(|base| self.name(base) == name);
         let name = self.name(class.name);
-        name.starts_with('_') && !LIKE_PYTHON.contains(&name)
+        name.strip_prefix('_').is_some_and(|public| !LIKE_PYTHON.contains(&name) && !is_named(public))
     }
 
     /// Whether something gives an attribute with this name another value after its class.
@@ -168,7 +211,9 @@ impl Tree<'_> {
         match what {
             _ if is_python && code.inner.is_some() => self.about_made(function, what),
             Detail::Name => Fact::Text(self.name(code.name).into()),
-            Detail::Doc if is_python => Fact::Unknown,
+            Detail::Doc | Detail::Place if is_python => Fact::Unknown,
+            Detail::Place if code.inner.is_some_and(|inner| inner.is_lambda) => Fact::Text(String::new()),
+            Detail::Place => Fact::Text(code.name.at.to_string()),
             Detail::Doc => self.written_doc(code.name).map_or(Fact::Nothing, Fact::Text),
             // Python has many of its functions in other places than the library.
             _ if is_python && !(Source::is_everywhere(code.file as usize) && code.class.is_none()) => Fact::Unknown,
@@ -180,7 +225,9 @@ impl Tree<'_> {
     /// Python has an object of some class where a function of the library returns another one.
     fn about_made(&self, function: u32, what: Detail) -> Fact {
         match what {
-            Detail::Name | Detail::Qualified if self.is_partial(function) => what.missing_in("functools.partial"),
+            Detail::Name | Detail::Qualified | Detail::Place if self.is_partial(function) => {
+                what.missing_in("functools.partial")
+            }
             Detail::Module if self.is_partial(function) => Fact::Text("functools".into()),
             _ => Fact::Unknown,
         }
@@ -224,10 +271,23 @@ impl Tree<'_> {
         all.any(|(expr, span)| is_one(expr) && (span.lo..span.hi).contains(&lambda.at))
     }
 
+    /// The module of a class in this file.
+    pub fn module_of_class(&self, file: u32, class: &str) -> &str {
+        match self.module_of(file) {
+            "builtins.protocols" | "builtins.abstract" if class.starts_with("Supports") => "typing",
+            "builtins.protocols" | "builtins.abstract" => "collections.abc",
+            "builtins.forms" if class == "GenericAlias" => "types",
+            "builtins.forms" => "typing",
+            "types" if class == "mappingproxy" => "builtins",
+            module => module,
+        }
+    }
+
     /// The module that a file is, as Python calls it.
     pub fn module_of(&self, file: u32) -> &str {
         match file as usize {
             Source::MAIN => "__main__",
+            Source::ENUMS => "enum",
             file if file == Source::PRELUDE || Source::is_everywhere(file) => "builtins",
             file => self.modules[file],
         }
@@ -275,7 +335,7 @@ pub(crate) fn without_margin(text: &str) -> String {
 }
 
 /// The texts of the exceptions that are built in.
-const DOCS: [(&str, &str); 67] = [
+const DOCS: &[(&str, &str)] = &[
     ("ArithmeticError", "Base class for arithmetic errors."),
     ("AssertionError", "Assertion failed."),
     ("AttributeError", "Attribute not found."),

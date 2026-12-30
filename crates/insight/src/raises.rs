@@ -1,6 +1,7 @@
 //! Which exceptions can leave a function, and what catches them before that.
 
 use crate::loops::{Given, Loops, keeps};
+use crate::types::Types;
 use std::collections::{HashMap, HashSet};
 use typhon_base::{Source, Span};
 use typhon_check::Ty;
@@ -50,6 +51,7 @@ pub struct Guards<'a> {
     /// The `raise` statements in the parts of an `except*`, whose exceptions can end up in a group.
     grouped: HashSet<Span>,
     pub loops: Loops,
+    types: Types,
 }
 
 impl<'a> Guards<'a> {
@@ -110,7 +112,7 @@ impl<'a> Guards<'a> {
                 _ => {}
             }
         }
-        Guards { program, guards, decided, raised, grouped, loops }
+        Guards { program, guards, decided, raised, grouped, loops, types: Types::new(source, tree) }
     }
 
     /// Every way in which an operation can fail by itself.
@@ -187,7 +189,10 @@ impl<'a> Guards<'a> {
     /// Whether something that starts in the library at `origin` can happen here.
     pub fn is_possible(&self, ir: &Function, v: Val, cause: Cause, origin: Span) -> bool {
         let Some(exception) = self.exception(cause) else { return true };
-        let is_possible = |place: Place| self.loops.is_possible(self.program.tree, &exception, place.span, origin);
+        let is_possible = |place: Place| {
+            self.loops.is_possible(self.program.tree, &exception, place.span, origin)
+                && self.types.is_possible(self.program.tree, ir, v, cause, place.span, origin)
+        };
         places(ir, ir.places[v.0 as usize]).all(is_possible)
     }
 

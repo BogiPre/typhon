@@ -27,7 +27,8 @@ fn main() {
             "-Cembed-bitcode=yes",
             "-Cforce-frame-pointers=yes",
         ]);
-        rustc.arg(format!("--target={}", var("TARGET").expect("cargo sets this")));
+        // It writes its temporary files where it runs.
+        rustc.current_dir(&out).arg(format!("--target={}", var("TARGET").expect("cargo sets this")));
         rustc.arg(format!("--crate-name=typhon_{name}")).arg(source.join("lib.rs")).arg("-L").arg(&out);
         if let Some(uses) = uses {
             rustc.arg(format!("--extern=typhon_{uses}={}", out.join(format!("libtyphon_{uses}.rlib")).display()));

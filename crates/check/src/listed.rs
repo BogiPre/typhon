@@ -15,7 +15,7 @@ const GENERIC: &str = "__class_getitem__ __orig_bases__ __parameters__ __type_pa
 const ABSTRACT: &str = "__abstractmethods__ __slots__ _abc_impl";
 
 /// The exceptions that have more than all others.
-const ERRORS: [(&str, &str); 14] = [
+const ERRORS: &[(&str, &str)] = &[
     ("AttributeError", "name obj"),
     ("BaseExceptionGroup", "__class_getitem__ derive exceptions message split subgroup"),
     ("ExceptionGroup", "__module__ __weakref__"),

@@ -55,8 +55,8 @@ use typhon_base::Set;
 use typhon_check::{Checked, Locals, Ty, Types, Use};
 use typhon_ir::layout::exception;
 use typhon_ir::{
-    Function, GENERATOR, HOOK, LAMBDA, Layout, Shape, Shapes, Signature, Type, own_objects, split, split_types, vanish,
-    write_out,
+    Function, GENERATOR, HOOK, Hook, LAMBDA, Layout, Shape, Shapes, Signature, Type, own_objects, split, split_types,
+    vanish, write_out,
 };
 use typhon_syntax::{Builtin, Expr, ExprId, Like, StmtId, StmtKind, Sym, Tree};
 
@@ -175,6 +175,11 @@ impl<'c, 'a> Program<'c, 'a> {
                 recursive[function as usize] = group.len() > 1 || checked.calls.calls(function).contains(&function);
             }
         }
+        // A function that never runs makes nothing.
+        let (mut runs, mut made) = (Set::default(), Set::default());
+        reachable.iter().for_each(|&function| runs.insert(function));
+        let makers = checked.makers.iter().filter(|(_, by)| by.is_none_or(|function| runs.has(function)));
+        makers.for_each(|&(class, _)| made.insert(class));
         let whole =
             Whole { signatures: whole, globals: checked.module.iter().map(|v| machine(v.loose.or(v.ty))).collect() };
         let globals = apart(&whole.globals);
@@ -205,7 +210,7 @@ impl<'c, 'a> Program<'c, 'a> {
             hooks,
             steps: vec![],
             cuts: vec![],
-            errors: Errors::default(),
+            errors: Errors::new(made),
             limits: None,
             kept: vec![],
         };
@@ -280,8 +285,16 @@ impl<'c, 'a> Program<'c, 'a> {
         routine: typhon_ir::Routine,
         types: impl Iterator<Item = Type> + Clone,
     ) -> impl Iterator<Item = &Hooked> {
+        // Of a dictionary, only the keys have a hash and are compared.
+        let asked = move |ty: Type| match ty {
+            Type::Ref(shape) if routine.hooks().contains(&Hook::Hash) => match self.layouts()[shape.0 as usize] {
+                Layout::Dict(keys, _) => keys,
+                _ => ty,
+            },
+            _ => ty,
+        };
         let hooks = self.hooks.iter().filter(move |hooked| routine.hooks().contains(&hooked.hook));
-        hooks.filter(move |hooked| types.clone().any(|ty| self.can_reach(hooked, ty)))
+        hooks.filter(move |hooked| types.clone().any(|ty| self.can_reach(hooked, asked(ty))))
     }
 
     /// The functions that can run, and the module.

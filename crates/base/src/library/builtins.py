@@ -204,12 +204,15 @@ class _code:
         return self._name
 
 class _frame:
-    def __init__(self, _code: _code) -> None:
+    def __init__(self, _code: _code | None) -> None:
         self._code = _code
 
     @property
     def f_code(self) -> _code:
-        return self._code
+        code = self._code
+        RefuseLater(code is not None, "`f_code` of the call in which a signal arrives is not supported yet")
+        assert code is not None
+        return code
 
 # A call on the way from where an exception was handled to where it was raised.
 class _traceback:

@@ -4,7 +4,7 @@ use crate::by_name::{How, What};
 use crate::dynamic::Need;
 use crate::walk::Checker;
 use crate::{Kind, Plain, Ty, Types, Use};
-use typhon_base::{Diagnostic, Span};
+use typhon_base::{Diagnostic, Source, Span};
 use typhon_syntax::{
     Act, BinaryOp, Builtin, ClassKind, CompareOp, Expr, ExprId, Fit, Gives, LATER, Left, Like, List, Name, Param, Side,
     Sym, UnaryOp, Way,
@@ -81,6 +81,11 @@ impl Checker<'_, '_> {
                 let (l, r) = (self.value(left), self.value(right));
                 if op == BinaryOp::Mod && self.out.known.has_bytes(l) {
                     return self.bytes_format(id, left, right);
+                }
+                if op == BinaryOp::Or
+                    && let Some(ty) = self.either_type(id, left, right)
+                {
+                    return ty;
                 }
                 if let Some(ty) = self.any_operation(id, op, left, right) {
                     return ty;
@@ -254,6 +259,7 @@ impl Checker<'_, '_> {
             {
                 ty
             }
+            Expr::Item { object, index } if let Some(ty) = self.item_of_class(id, object, index) => ty,
             Expr::Item { object, index } => {
                 if let Some(ty) = self.split(id, Act::Item, object, &[object, index], Checker::can_give_items) {
                     return ty;
@@ -1260,6 +1266,7 @@ impl Checker<'_, '_> {
             return self.report(Diagnostic::new("E0303", title, span, "").help(help));
         }
         if self.tree.only_there.contains(&name.sym) {
+            self.source.need_forms();
             return self.report(Diagnostic::unsupported(&format!("`{text}` at this place is"), span));
         }
         if self.caught.iter().any(|&sym| self.tree.symbols.name(sym) == text) {
@@ -1279,9 +1286,13 @@ impl Checker<'_, '_> {
         }
         let is_shared = |sym: Sym| self.tree.shared.iter().any(|s| s.target.sym == sym);
         let variables = self.variables.iter().chain(&self.out.module).map(|v| v.sym).filter(|&v| !is_shared(v));
-        let functions = self.tree.functions.iter().filter(|f| f.class.is_none()).map(|f| f.name.sym);
+        // No program knows the names that the library has for itself.
+        let is_open =
+            |name: Name| !Source::is_library(self.source.file_of(name.at)) || !self.tree.name(name).starts_with('_');
+        let functions = self.tree.functions.iter().filter(|f| f.class.is_none() && is_open(f.name)).map(|f| f.name.sym);
         let is_nested = |c: &typhon_syntax::Class| self.tree.nested.iter().any(|nested| nested.class.sym == c.name.sym);
-        let written = self.tree.classes.iter().filter(|c| c.kind == ClassKind::Written && !is_nested(c));
+        let is_written = |c: &&typhon_syntax::Class| c.kind == ClassKind::Written && !is_nested(c) && is_open(c.name);
+        let written = self.tree.classes.iter().filter(is_written);
         let classes = written.map(|c| c.name.sym);
         let known = variables.chain(functions).chain(classes).map(|s| self.tree.symbols.name(s));
         let known = known.chain(Builtin::ALL.iter().map(|b| b.name()));

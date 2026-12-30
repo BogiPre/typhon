@@ -1539,6 +1539,16 @@ impl<'t> Checker<'t, '_> {
         Some((class, late, Some(problem.help("every attribute needs a value on every path"))))
     }
 
+    /// Notes that the code here makes objects of a class.
+    pub(crate) fn note_made(&mut self, class: u32) {
+        self.note_made_by(class, self.current);
+    }
+
+    pub(crate) fn note_made_by(&mut self, class: u32, function: Option<u32>) {
+        self.out.made.insert(class);
+        self.out.makers.push((class, function));
+    }
+
     /// `Name(...)` creates an object.
     pub(crate) fn construct(&mut self, id: ExprId, class: u16, args: &[Arg]) -> Ty {
         if let Some(ty) = self.unicode_error(id, class).or_else(|| self.made_traceback(id, class)) {
@@ -1548,7 +1558,7 @@ impl<'t> Checker<'t, '_> {
         let known = &self.out.known.classes[class as usize];
         let (variable, init, name) = (known.variable, known.init, known.name);
         let post = known.method(Sym::POST_INIT);
-        self.out.made.insert(class.into());
+        self.note_made(class.into());
         if !self.exists(variable) {
             let text = tree.name(name);
             let title = format!("`{text}` is used before it is defined");
@@ -1682,7 +1692,7 @@ impl<'t> Checker<'t, '_> {
             self.report(Diagnostic::unsupported(what, self.tree.span(id)));
         }
         made.or(post).inspect(|&function| self.note_call(id, function));
-        self.out.made.insert(class.into());
+        self.note_made(class.into());
         self.match_arguments(id, name, &params, &types, &args[1..]);
         Ty::Class(class)
     }

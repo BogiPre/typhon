@@ -147,9 +147,7 @@ impl Program<'_, '_> {
             known.waits.get(&class).is_some_and(|waits| waits.kind != Waiting::Coroutine) && !self.errors.catches
         };
         let is_ender = move |&class: &u16| {
-            self.checked.made.has(class.into())
-                && known.classes[class as usize].method(Sym::GIVE_UP).is_some()
-                && !is_quiet(class)
+            self.is_made(class) && known.classes[class as usize].method(Sym::GIVE_UP).is_some() && !is_quiet(class)
         };
         (0..known.classes.len() as u16).filter(is_ender).map(|class| (class, Hook::End))
     }
@@ -157,7 +155,7 @@ impl Program<'_, '_> {
     /// The classes of all objects with a `__del__`, or that a weak reference can lead to.
     pub(crate) fn with_del(&self) -> impl Iterator<Item = u16> {
         let known = &self.checked.known;
-        (0..known.classes.len() as u16).filter(|&class| self.checked.made.has(class.into()) && known.ends(class))
+        (0..known.classes.len() as u16).filter(|&class| self.is_made(class) && known.ends(class))
     }
 
     /// Whether routines can ask something. Exceptions are only asked when the program stops.

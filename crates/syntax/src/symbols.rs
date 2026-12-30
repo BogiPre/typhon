@@ -47,7 +47,7 @@ builtins! {
 }
 
 /// Real Python names that this version can't compile yet.
-pub const LATER: [&str; 17] = [
+pub const LATER: &[&str] = &[
     "__name__",
     "getattr",
     "hasattr",
@@ -71,7 +71,7 @@ impl Sym {
     /// The names of the methods in the library with which code waits, of the one that makes a group
     /// of exceptions, and of the one that fills a copy. The space at the end tells them apart from everything that a program can
     /// write.
-    pub const OF_LIBRARY: [Sym; 25] = [
+    pub const OF_LIBRARY: &[Sym] = &[
         Sym::START_GROUP,
         Sym::GO_ON,
         Sym::BEGIN,
@@ -215,7 +215,7 @@ macro_rules! names {
 
 names! {
     DUNDER_NAME = "__name__", DUNDER_QUALNAME = "__qualname__", DUNDER_MODULE = "__module__", DUNDER_CLASS = "__class__", DUNDER_DICT = "__dict__", MATCH = "match", OBJECT = "object",
-    OPEN = "open", BREAKPOINT = "breakpoint", ELLIPSIS = "Ellipsis", EVAL = "eval", EXEC = "exec", COMPILE = "compile", LOCALS = "locals", GLOBALS = "globals", VARS = "vars", DIR = "dir", LEAVE = "exit", QUIT = "quit", DUNDER_FILE = "__file__", DUNDER_DOC = "__doc__",
+    OPEN = "open", BREAKPOINT = "breakpoint", ELLIPSIS = "Ellipsis", EVAL = "eval", EXEC = "exec", COMPILE = "compile", LOCALS = "locals", GLOBALS = "globals", VARS = "vars", DIR = "dir", LEAVE = "exit", QUIT = "quit", DUNDER_FILE = "__file__", DUNDER_DOC = "__doc__", DUNDER_ANNOTATIONS = "__annotations__",
     DUNDER_PLACE = "__place__",
     // What a program can't write, so that it isn't any other function with that name.
     SYS_EXIT = "sys.exit",

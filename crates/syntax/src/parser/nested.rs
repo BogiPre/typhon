@@ -238,6 +238,16 @@ impl<'a> Parser<'a> {
         std::mem::replace(&mut self.sees_scope, true)
     }
 
+    /// The same after the class, for code that Python would run in there. It sees the classes inside.
+    pub(super) fn enter_scope_again(&mut self, class: Sym) -> bool {
+        let sees = self.enter_scope(class);
+        let inside = self.tree.nested.iter().filter(|nested| nested.around == class);
+        for (name, own) in inside.map(|nested| (nested.name, nested.class.sym)).collect::<Vec<_>>() {
+            self.add_to_scope(name, Own::Name(own));
+        }
+        sees
+    }
+
     pub(super) fn leave_scope(&mut self, sees: bool) {
         self.scopes.pop();
         self.sees_scope = sees;

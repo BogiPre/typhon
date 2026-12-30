@@ -1,0 +1,65 @@
+error[E0901]: `sys.prefix` is not supported yet
+  --> tests/errors/library/sys_of_python.py:4:11
+   |
+ 4 | print(sys.prefix != sys.base_prefix, sys.orig_argv, sys.builtin_module_names)
+   |           ^^^^^^
+   |
+help: a compiled program runs without Python, so it isn't in a folder or an environment of it
+
+error[E0901]: `sys.getsizeof` is not supported yet
+  --> tests/errors/library/sys_of_python.py:5:11
+   |
+ 5 | print(sys.getsizeof([1]), sys.getrefcount("a"), sys.thread_info)
+   |           ^^^^^^^^^
+   |
+help: an object needs less here than in Python, and `len` says how much is in it
+
+error[E0901]: `sys.meta_path` is not supported yet
+  --> tests/errors/library/sys_of_python.py:6:5
+   |
+ 6 | sys.meta_path.append(3)
+   |     ^^^^^^^^^
+   |
+help: all imports are known before the program starts, so nothing can be added or taken out
+
+error[E0901]: `sys.setprofile` is not supported yet
+  --> tests/errors/library/sys_of_python.py:7:5
+   |
+ 7 | sys.setprofile(None)
+   |     ^^^^^^^^^^
+   |
+help: `typhon why` says what each line costs, and `logging` shows what a program does
+
+error[E0901]: `sys.displayhook` is not supported yet
+  --> tests/errors/library/sys_of_python.py:8:5
+   |
+ 8 | sys.displayhook = print
+   |     ^^^^^^^^^^^
+   |
+help: only the prompt of Python uses it, and `print(repr(value))` does the same
+
+error[E0901]: `sys.unraisablehook` is not supported yet
+  --> tests/errors/library/sys_of_python.py:9:5
+   |
+ 9 | sys.unraisablehook = print
+   |     ^^^^^^^^^^^^^^
+   |
+help: a `try` in `__del__` gets the exception before that
+
+error[E0901]: `sys.breakpointhook` is not supported yet
+   --> tests/errors/library/sys_of_python.py:10:5
+    |
+ 10 | sys.breakpointhook = print
+    |     ^^^^^^^^^^^^^^
+    |
+help: a program can call its own function instead of `breakpoint()`
+
+error[E0901]: `sys.addaudithook` is not supported yet
+   --> tests/errors/library/sys_of_python.py:11:5
+    |
+ 11 | sys.addaudithook(print)
+    |     ^^^^^^^^^^^^
+    |
+help: `typhon why` says what each line costs, and `logging` shows what a program does
+
+8 errors in tests/errors/library/sys_of_python.py

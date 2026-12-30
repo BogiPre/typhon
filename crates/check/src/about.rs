@@ -31,10 +31,15 @@ impl Origin {
         let text = |text: &str| Fact::Text(text.into());
         match (self, what) {
             (Origin::Function(function), _) => tree.about_function(function, what),
-            (Origin::Object(class), Detail::Name | Detail::Qualified) => {
+            (Origin::BuiltIn(builtin), Detail::Place) if Sym::of(builtin).is_type() => Detail::no_place(builtin.name()),
+            (Origin::BuiltIn(_) | Origin::Part(..) | Origin::Operator(_), Detail::Place) => {
+                what.missing_in("builtin_function_or_method")
+            }
+            (Origin::Object(class), Detail::Name | Detail::Qualified | Detail::Place) => {
                 what.missing_in(&tree.name_of_class(tree.classes[class as usize].name))
             }
-            (Origin::Class(class) | Origin::Object(class), _) => tree.about_class(&tree.classes[class as usize], what),
+            (Origin::Class(class), _) => tree.about_written_class(&tree.classes[class as usize], what),
+            (Origin::Object(class), _) => tree.about_class(&tree.classes[class as usize], what),
             (Origin::Method(class, name), _) => match checked.known.classes[class as usize].method(name) {
                 Some(function) => tree.about_function(function, what),
                 None => Fact::Unknown,
@@ -157,7 +162,7 @@ impl Checker<'_, '_> {
             }
             Ty::Type(class) => {
                 let class = &self.tree.classes[class as usize];
-                let (fact, name) = (self.tree.about_class(class, what), self.tree.name(class.name));
+                let (fact, name) = (self.tree.about_written_class(class, what), self.tree.name(class.name));
                 if fact == Fact::Own {
                     return None;
                 }
@@ -266,7 +271,7 @@ impl Checker<'_, '_> {
             let function = self.tree.classes[class as usize].methods.0;
             let remarks = &self.code_of(function).remarks;
             let has_text = matches!(self.tree.about_function(function, Detail::Doc), Fact::Text(_));
-            if has_text && !remarks.is_hidden && remarks.renamed == [None; 4] {
+            if has_text && !remarks.is_hidden && remarks.renamed == [None; Detail::ALL.len()] {
                 return Ty::Str;
             }
         }

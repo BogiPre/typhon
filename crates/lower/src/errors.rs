@@ -42,6 +42,13 @@ pub(crate) struct Errors {
     pub made: Set,
 }
 
+impl Errors {
+    /// Nothing is known yet except for what the program makes objects of.
+    pub fn new(made: Set) -> Errors {
+        Errors { made, ..Errors::default() }
+    }
+}
+
 /// Something around this point that wants to know about exceptions.
 pub struct Try {
     /// The ways to the code that finds out what to do with one.
@@ -127,7 +134,7 @@ impl Program<'_, '_> {
     /// have that the program doesn't raise itself.
     pub(crate) fn find_errors(&self) -> Errors {
         let tree = self.tree;
-        let mut errors = Errors { made: self.checked.made.clone(), ..Errors::default() };
+        let mut errors = Errors::new(self.errors.made.clone());
         let is_try = |id: StmtId| matches!(tree[id].kind, StmtKind::Try { .. });
         let exceptions = tree.functions.iter().take_while(|f| tree.prelude.has_exceptions && f.class == Some(0));
         errors.looks_back =
@@ -141,9 +148,7 @@ impl Program<'_, '_> {
         let known = &self.checked.known;
         let text_of = |class: u16| known.classes[class as usize].method(Sym::STR);
         let is_open = known.place_of_open(tree).is_some();
-        let is_told = |class: u16| {
-            self.checked.made.has(class.into()) && (is_open || text_of(class) != text_of(Types::EXCEPTION))
-        };
+        let is_told = |class: u16| self.is_made(class) && (is_open || text_of(class) != text_of(Types::EXCEPTION));
         // The runtime catches what the `__hash__` of a key raises, and says more about it.
         let hashes = self.checked.asked.iter().filter(|asked| asked.name == Sym::HASH);
         let hashes = hashes.flat_map(|asked| known.family(asked.class));

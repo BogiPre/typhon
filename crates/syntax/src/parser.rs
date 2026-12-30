@@ -10,6 +10,7 @@ use crate::lexer::Lexer;
 use crate::token::{Kind, Token};
 use crate::tree::*;
 use crate::{Builtin, Item, Sym, Symbols, TypeParam};
+use annotations::Quotes;
 use classes::{Above, Helper, helper};
 pub(crate) use closures::{NO_CLASS, NO_FUNCTION};
 use closures::{Of, itself};
@@ -22,6 +23,7 @@ use typhon_base::{Diagnostic, Source, Span};
 
 mod about;
 mod aliases;
+mod annotations;
 mod auto;
 mod based;
 mod classes;
@@ -38,6 +40,7 @@ mod fields;
 mod finals;
 mod flags;
 mod formats;
+mod forms;
 mod forwards;
 mod generics;
 mod groups;
@@ -143,6 +146,7 @@ static INFIX: [(u8, Infix); Kind::COUNT] = {
 
 /// Reads a program, or finds all the statements in it that can't be read.
 pub fn parse(source: &Source) -> std::result::Result<Tree<'_>, Vec<Diagnostic>> {
+    prepare(source);
     loop {
         let before = source.found();
         match read(source, false) {
@@ -156,12 +160,20 @@ pub fn parse(source: &Source) -> std::result::Result<Tree<'_>, Vec<Diagnostic>> 
 
 /// Reads a program as far as possible, without the statements that can't be read.
 pub fn parse_partly(source: &Source) -> (Tree<'_>, Vec<Diagnostic>) {
+    prepare(source);
     loop {
         let before = source.found();
         let result = read(source, true);
         if source.found() == before {
             return result;
         }
+    }
+}
+
+/// Finds out what the text of a program says about how to read it.
+fn prepare(source: &Source) {
+    if annotations::are_asked(source) {
+        source.need_forms();
     }
 }
 
@@ -191,6 +203,8 @@ fn read(source: &Source, is_partly: bool) -> (Tree<'_>, Vec<Diagnostic>) {
     };
     if let Err(problem) = result {
         parser.note(*problem);
+        // This comes last in a program, and the bases need it.
+        parser.generics();
     }
     parser.tree.guards.sort_by_key(|guard| (guard.from.index(), std::cmp::Reverse(guard.to.index())));
     Bases::default().settle(&mut parser.tree);
@@ -376,12 +390,17 @@ struct Parser<'a> {
     has_options: bool,
     /// Whether the program asks for the fields of its data classes.
     has_tables: bool,
+    /// Whether it asks for annotations as values, and what a text in the one being read means.
+    has_annotations: bool,
+    quotes: Quotes,
     /// Each `InitVar` of a data class.
     passed_on: Vec<fields::Passed>,
     aliases: Vec<aliases::Alias>,
     /// The names of attributes that only the library can mention.
     library_names: std::collections::HashMap<Sym, Sym>,
     aliases_as_values: Vec<aliases::AsValue>,
+    /// The variables with the values of such names, by what tells these from each other.
+    form_variables: Vec<(Sym, Sym)>,
     /// Around the names for types that are being read, from the outermost to the innermost.
     outside: Vec<aliases::Outside>,
     /// The functions that `map` and `filter` call, and where. They look at each name only once.
@@ -462,7 +481,7 @@ fn finish<T: Copy>(from: usize, scratch: &mut Vec<T>, list: &mut Vec<T>) -> List
 }
 
 /// What the file with the exceptions has for itself, and what Python calls it.
-const PRIVATE: [(&str, &str); 29] = [
+const PRIVATE: &[(&str, &str)] = &[
     ("_text", "_text"),
     ("_args", "_args"),
     ("_cause", "_cause"),
@@ -587,9 +606,12 @@ impl<'a> Parser<'a> {
             options: vec![],
             has_options: false,
             has_tables: false,
+            has_annotations: annotations::are_asked(source),
+            quotes: Quotes::Text,
             passed_on: vec![],
             aliases: vec![],
             aliases_as_values: vec![],
+            form_variables: vec![],
             outside: vec![],
             library_names: Default::default(),
             kept: vec![],
@@ -652,6 +674,8 @@ impl<'a> Parser<'a> {
                 abstract_classes: vec![],
                 bases: vec![],
                 tests: None,
+                noted: vec![],
+                read_as_values: vec![],
                 at_exit: None,
                 params: vec![],
                 args: vec![],
@@ -695,6 +719,9 @@ impl<'a> Parser<'a> {
         }
         if self.source.needs_classes() && !self.files[Source::VALUES].is_read() {
             return self.need(Source::VALUES);
+        }
+        if self.source.needs_forms() && !self.files[self.forms()].is_read() {
+            return self.need(self.forms());
         }
         if !self.problems.is_empty() {
             // `typhon check --fix` still looks at the rest, and other problems may only follow from these.
@@ -770,7 +797,9 @@ impl<'a> Parser<'a> {
         }
         self.find_nested();
         self.refill();
-        self.statements()
+        let notes = self.start_notes();
+        self.statements()?;
+        notes.map_or(Ok(()), |notes| self.end_notes(notes))
     }
 
     /// Reads what the program needs of the library, and is ready for the text again.
@@ -1270,7 +1299,7 @@ impl<'a> Parser<'a> {
         let is_inner = self.in_function || self.in_loop || self.depth > self.class.is_some() as u32;
         let class = if is_inner { None } else { self.class };
         let is_wrapped = !above.wrappers.is_empty() && class.is_none();
-        if is_inner && above.renamed == [None; 4] {
+        if is_inner && above.renamed == [None; Detail::ALL.len()] {
             above.renamed = self.renamed_later()?;
         }
         let (id, number, defaults) = (self.open(), self.new_function(), self.defaults.len());
@@ -2576,6 +2605,9 @@ impl<'a> Parser<'a> {
         let start = self.tok;
         let value = match start.kind {
             Kind::Name if let Some(kept) = self.kept_call()? => kept,
+            Kind::Name if !self.in_type && self.ahead.kind == Kind::OpenParen && self.makes_type_var(start.sym) => {
+                self.unnamed_type_variable()?
+            }
             Kind::Name if let Some(operator) = self.operator_of(start.sym) => self.operator(operator)?,
             Kind::Name => {
                 if start.sym.is_exception() {
@@ -2683,10 +2715,13 @@ impl<'a> Parser<'a> {
                     kind if matches!(sym, Sym::DUNDER_FILE | Sym::DUNDER_DOC) && kind != Kind::Assign => {
                         self.about_file(self.file, sym, start.lo)?
                     }
-                    _ if self.in_type && self.helper(start.sym) == Some(Helper::Nothing) => {
-                        self.add(Expr::NoneValue, start.lo)
+                    _ if self.helper(start.sym) == Some(Helper::Nothing) => {
+                        let none = self.add(Expr::NoneValue, start.lo);
+                        if self.in_type { none } else { self.call_with(Sym::TYPE, &[none], start.lo) }
                     }
                     _ if sym == Sym::ELLIPSIS => self.ellipsis(start.lo)?,
+                    _ if let Some(value) = self.special_value(start.sym, sym, start.lo)? => value,
+                    _ if let Some(value) = self.type_variable_value(start.sym, start.lo) => value,
                     _ => self.add(Expr::Name(sym), start.lo),
                 }
             }
@@ -2709,6 +2744,7 @@ impl<'a> Parser<'a> {
                 if is_imaginary { self.imaginary(value, start.lo)? } else { self.add(Expr::Float(value), start.lo) }
             }
             Kind::Str if self.in_type => self.quoted_type()?,
+            Kind::Str if self.quotes != Quotes::Text => self.quoted_value()?,
             Kind::Str | Kind::Format => self.string()?,
             Kind::Template => self.template()?,
             Kind::Bytes => self.bytes()?,
@@ -2746,7 +2782,7 @@ impl<'a> Parser<'a> {
                     if let Some(what) = Detail::named(name)
                         && let Some(of) = self.about_type(value, what, lo)
                     {
-                        value = of;
+                        value = if what == Detail::Place { self.annotations_of(of, lo)? } else { of };
                         continue;
                     }
                     if self.tree.has_proxies
@@ -2787,7 +2823,9 @@ impl<'a> Parser<'a> {
                         if self.can_be_proxy(value) {
                             self.add_slot(value);
                         }
-                        self.add(Expr::Attribute { object: value, name }, lo)
+                        let place = self.add(Expr::Attribute { object: value, name }, lo);
+                        let is_place = name == Sym::DUNDER_ANNOTATIONS && !self.in_library;
+                        if is_place { self.annotations_of(place, lo)? } else { place }
                     };
                 }
                 Kind::OpenBracket => {
@@ -2795,11 +2833,12 @@ impl<'a> Parser<'a> {
                         value = ty;
                         continue;
                     }
-                    self.advance();
-                    let is_type = self.in_type || self.takes_types(value);
+                    let bracket = self.advance().lo;
+                    let is_value = self.source.needs_forms() && !self.lexer.makes_object(bracket);
+                    let is_type = self.in_type || self.takes_types(value) && !is_value;
                     let is_literal = self.is_literal(value);
                     let outer = std::mem::replace(&mut self.in_type, is_type && !is_literal);
-                    let index = self.index()?;
+                    let index = if self.in_type { self.index()? } else { self.index_of_form(value)? };
                     self.in_type = outer;
                     self.expect(Kind::CloseBracket)?;
                     value = match self.in_type {
@@ -3277,6 +3316,9 @@ impl<'a> Parser<'a> {
             let args = self.arguments(None, None)?;
             return self.ask_data(asked, args, callee.lo);
         }
+        if let Some(asked @ (Helper::TypeHints | Helper::GetAnnotations)) = self.helper(callee.sym) {
+            return self.ask_annotations(asked, callee.lo);
+        }
         if let Some(put) = self.puts_arguments(callee.sym) {
             return self.filled_space(callee, put);
         }
@@ -3286,6 +3328,9 @@ impl<'a> Parser<'a> {
             callee.sym = self.callee_of(partial);
         }
         let mut args = self.arguments(None, callee.sym.builtin())?;
+        if let Some(asked) = self.annotations_by_name(callee.sym, args, callee.lo) {
+            return Ok(asked);
+        }
         if let Some(partial) = partial {
             args = self.with_saved(partial, args, callee.lo)?;
         } else if let Some(whole) = self.call_of_partial(callee, args)? {

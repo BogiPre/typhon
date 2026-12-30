@@ -25,14 +25,15 @@ const OF_OBJECT: &str = "_vars _with_place _with_extras _in_order _own_dict _own
     _own_update _own_update_like _own_clear _no_attributes _dict_of_any _vars_of_any _missing";
 
 /// What the results of the parsers in `argparse` need. Other modules of the library make some, too.
-const OF_PARSERS: &str = "_with _take_argument _take_argument_or _argument _argument_or _has_argument _drop_argument";
+const OF_PARSERS: &str = "_attributes_of _with _take_argument _take_argument_or _argument _argument_or _has_argument \
+    _drop_argument";
 
 /// What a `Flag` or an `IntFlag` needs.
 const FLAGS: &str = "_flag_start _flag_all _flag_singles _flag_parts _flag_name _flag_repr _flag_str _flag_len \
     _flag_strict _flag_whole _flag_conform _flag_kept";
 
 /// What every exception has and few programs look at, with what that needs.
-const OF_ERRORS: [&str; 26] = [
+const OF_ERRORS: &[&str] = &[
     "__cause__",
     "__context__",
     "__suppress_context__",
@@ -62,13 +63,13 @@ const OF_ERRORS: [&str; 26] = [
 ];
 
 /// Those of them whose calls are left out too.
-const RARE_LINES: [&str; 2] = ["_make_texts", "_take_parts"];
+const RARE_LINES: &[&str] = &["_make_texts", "_take_parts"];
 
 /// What keeps the arguments of exceptions.
 const ARGUMENTS: &str = "_arguments _make_texts";
 
 /// What the text of a program has if it reads files as text.
-const READING: [&str; 5] = ["open", "read", "input", "stdin", "File"];
+const READING: &[&str] = &["open", "read", "input", "stdin", "File"];
 
 /// What the parser makes of something that has another name in a program.
 const OTHER_NAMES: &[(&str, &str)] = &[
@@ -139,6 +140,7 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("anext(", "__anext__ _anext_or"),
     ("def __anext__", "_AsyncIterator"),
     ("AsyncContextManager", "_AsyncContextManager"),
+    ("ContextManager", "AbstractContextManager"),
     ("asynccontextmanager", "_AsyncManager _AsyncContextManager _AsyncGenerator"),
     ("aclosing", "_AsyncContextManager"),
     ("__await__", "_Awaitable _Coroutine"),
@@ -153,7 +155,7 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("astuple", "_astuple_of_any"),
     ("type(", "_text_of_type"),
     ("__class__", "_text_of_type"),
-    ("atexit", "_run_exitfuncs"),
+    ("atexit", "_show_uncaught _run_exitfuncs _end_after_hook"),
     ("install(", "_installed_text"),
     ("this", "print"),
     ("print,", "_print"),
@@ -176,6 +178,7 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("countOf", "_count_of"),
     ("indexOf", "_index_of"),
     ("sys.__std", "stdin stdout stderr"),
+    ("__excepthook__", "excepthook"),
     ("MappingProxyType", "mappingproxy"),
     ("SimpleNamespace", "_attributes_of"),
     ("SimpleNamespace", BY_NAME),
@@ -328,16 +331,26 @@ fn parts<'a>(source: &'a Source, file: usize, all: &mut Vec<Part<'a>>, is_named:
             Some((before, names)) if before.is_empty() || before.starts_with("from ") => {
                 let module = before.strip_prefix("from ").unwrap_or(names).trim();
                 imports.extend(source.module(module).filter(|&file| Source::is_library(file)));
+                for name in words(names) {
+                    if let Some(Helper::Elsewhere(module, _)) = helper(module, name) {
+                        imports.extend(source.module(module));
+                    }
+                }
                 names.split(',').filter_map(|name| words(name).last()).collect()
             }
             // `date.min = ...` is there for programs with a `min`.
             _ => match line.split_once(" = ") {
                 Some((target, _)) if !target.contains(' ') => words(target).last().into_iter().collect(),
-                _ => words(line).find(|word| !matches!(*word, "async" | "def" | "class")).into_iter().collect(),
+                _ => {
+                    let is_first = |word: &&str| !matches!(*word, "async" | "def" | "class");
+                    words(line.strip_prefix("type ").unwrap_or(line)).find(is_first).into_iter().collect()
+                }
             },
         };
-        if part.names == ["_traceback"] {
-            part.names.push("TracebackType");
+        match part.names[..] {
+            ["_traceback"] => part.names.push("TracebackType"),
+            ["_frame"] => part.names.push("FrameType"),
+            _ => {}
         }
     }
     // Each one ends where the next one starts.
@@ -450,16 +463,21 @@ impl Parser<'_> {
         read.extend(own.clone().any(makes_error).then_some(Source::BYTES));
         let has_values = own.clone().any(|file| values::has_some(source.text_of(file))) || source.needs_classes();
         read.extend(has_values.then_some(Source::VALUES));
+        let forms = ["builtins.forms", "builtins.typing", "builtins.protocols"];
+        read.extend(forms.iter().filter(|_| source.needs_forms()).filter_map(|module| source.module(module)));
+        read.extend(self.has_annotations.then(|| source.module("annotationlib").expect("it is a part of the library")));
         let mut based = own.clone().flat_map(|file| based::names_for(source.text_of(file))).peekable();
         read.extend(based.peek().is_some().then_some(Source::BASED));
         let based: Vec<&str> = based.collect();
         read.extend(files);
         let (mut at, parsers) = (0, source.module("argparse"));
+        let mut imports: HashMap<usize, Vec<usize>> = HashMap::new();
         while let Some(&file) = read.get(at) {
             if !read[..at].contains(&file) {
-                read.extend(parts(source, file, &mut all, |name| {
-                    own.clone().any(|own| source.text_of(own).contains(name))
-                }));
+                let from_there =
+                    parts(source, file, &mut all, |name| own.clone().any(|own| source.text_of(own).contains(name)));
+                read.extend(&from_there);
+                imports.insert(file, from_there);
                 // What such files give has methods that the program can call.
                 let has_bytes = match file {
                     Source::IO => own.clone().any(|own| opens_bytes(source.text_of(own))),
@@ -492,17 +510,31 @@ impl Parser<'_> {
                 hints[at] |= bit;
             }
         }
+        // A word in the library only means something in the files that it imports, or a method.
+        let can_mean = |from: Option<usize>, part: &Part| {
+            let Some(imports) = from.filter(|&from| from != part.file).map(|from| &imports[&from]) else { return true };
+            let is_inside = |file: usize| {
+                let module = |file: usize| &source.files()[file].module;
+                module(part.file)
+                    .strip_prefix(module(file))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            };
+            part.class.is_some() || part.file <= Source::BASED || imports.iter().any(|&file| is_inside(file))
+        };
         let mut needed = vec![false; all.len()];
         let mut open = vec![];
-        let mut look_for = |word: &str, open: &mut Vec<usize>| {
+        let mut look_for = |word: &str, from: Option<usize>, open: &mut Vec<usize>| {
             let (at, bit) = hint(word);
             if hints[at] & bit != 0
                 && let Some(found) = named.get(word)
             {
-                open.extend(found.iter().filter(|&&part| !std::mem::replace(&mut needed[part], true)));
+                let found = found.iter().filter(|&&part| !needed[part] && can_mean(from, &all[part]));
+                let found: Vec<usize> = found.copied().collect();
+                found.iter().for_each(|&part| needed[part] = true);
+                open.extend(found);
             }
         };
-        let mut look = |text: &str, open: &mut Vec<usize>| words(text).for_each(|word| look_for(word, open));
+        let mut look = |text: &str, open: &mut Vec<usize>| words(text).for_each(|word| look_for(word, None, open));
         // The methods of each class, and which of them somebody mentions before the class itself.
         let mut methods: HashMap<usize, Vec<usize>> = HashMap::new();
         for (index, part) in all.iter().enumerate() {
@@ -557,6 +589,19 @@ impl Parser<'_> {
                 look("_is_instance_of_any _is_subclass_of_any _as_any", &mut open);
             }
         }
+        if source.needs_forms() {
+            look(
+                "NoDefault Generic Protocol _any_str _Callable _special _class_item _callable_item _own_item _either _alias_at _new_alias TypeVar ParamSpec TypeVarTuple _is_instance_of_form _is_subclass_of_form",
+                &mut open,
+            );
+        }
+        if self.has_annotations {
+            look(
+                "_note _note_class _checked _annotations_at _annotations_or _has_annotations _hints_at _get_annotations",
+                &mut open,
+            );
+            look(BY_NAME, &mut open);
+        }
         if any_file(values::has_descriptors) {
             look("_no_descriptor", &mut open);
             look(BY_NAME, &mut open);
@@ -569,8 +614,10 @@ impl Parser<'_> {
         }
         if files.contains(&Source::ENUMS) {
             look("_Enum", &mut open);
+            // The library has enums as well.
+            let others = own.clone().chain(read.iter().copied().filter(|&file| file != Source::ENUMS));
             for name in ["_IntEnum", "_StrEnum", "_Flag", "_IntFlag"] {
-                if own.clone().any(|file| words(source.text_of(file)).any(|word| word == &name[1..])) {
+                if others.clone().any(|file| words(source.text_of(file)).any(|word| word == &name[1..])) {
                     look(name, &mut open);
                 }
             }
@@ -625,13 +672,13 @@ impl Parser<'_> {
                 }
                 _ => is_read[part] = true,
             }
-            let mut lo = all[part].span.lo;
+            let (mut lo, file) = (all[part].span.lo, all[part].file);
             for method in methods.get(&part).into_iter().flatten().map(|&method| all[method].span) {
                 let before = Span::new(std::mem::replace(&mut lo, method.hi), method.lo);
-                needs(source.snippet(before)).for_each(|word| look_for(word, &mut open));
+                needs(source.snippet(before)).for_each(|word| look_for(word, Some(file), &mut open));
             }
             let rest = Span::new(lo, all[part].span.hi);
-            needs(source.snippet(rest)).for_each(|word| look_for(word, &mut open));
+            needs(source.snippet(rest)).for_each(|word| look_for(word, Some(file), &mut open));
             open.extend(early.extract_if(.., |method| method.0 == part).map(|method| method.1));
         }
         let is_unseen = |(index, part): &(usize, &Part)| {
@@ -667,7 +714,7 @@ impl Parser<'_> {
 }
 
 /// The classes of a module that have another name in Python.
-const SHOWN: [(&str, &[(&str, &str)]); 10] = [
+const SHOWN: &[(&str, &[(&str, &str)])] = &[
     ("argparse", &[("_InputType", "FileType"), ("_OutputType", "FileType")]),
     ("asyncio", &[("_AsCompleted", "_AsCompletedIterator"), ("_Gathering", "_GatheringFuture")]),
     (

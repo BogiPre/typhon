@@ -2,11 +2,14 @@
 //! `Pair = tuple[int, int]`. Wherever somebody uses one, the parser reads what it stands for
 //! again, so nothing after it ever sees a name for a type.
 
+use super::forms::Form;
 use super::*;
 use std::collections::HashMap;
 
 pub(super) struct Alias {
     name: Sym,
+    /// Where that starts.
+    at: u32,
     file: usize,
     /// Where it says what it stands for.
     value: Span,
@@ -32,14 +35,21 @@ enum Written {
 /// A name for a type that stands where a value does. If it is a variable there, only the end of
 /// the function tells.
 pub(super) struct AsValue {
-    name: Name,
+    pub name: Name,
     /// The first expression of what it was replaced with, and the last one.
-    from: ExprId,
-    value: ExprId,
-    is_called: bool,
+    pub from: ExprId,
+    pub value: ExprId,
+    pub is_called: bool,
+    /// Whether only the classes in it count, as in `isinstance(x, Number)`.
+    pub is_tested: bool,
+    pub form: Form,
 }
 
 impl AsValue {
+    pub fn new(name: Name, from: ExprId, value: ExprId, form: Form) -> AsValue {
+        AsValue { name, from, value, is_called: false, is_tested: false, form }
+    }
+
     pub fn moved(&mut self, to: impl Fn(ExprId) -> ExprId) {
         (self.from, self.value) = (to(self.from), to(self.value));
     }
@@ -92,9 +102,9 @@ impl<'a> Parser<'a> {
         let id = self.open();
         self.advance();
         let name = self.name("a name for the type")?;
-        self.name_type(name, Written::Statement)?;
+        let (own, value) = self.name_type(name, Written::Statement)?;
         self.close(id, StmtKind::Pass);
-        Ok(())
+        self.give_form(own, name, value, false)
     }
 
     /// `Name: TypeAlias = ...`, from the `:` on.
@@ -103,9 +113,9 @@ impl<'a> Parser<'a> {
         self.tree.stmt_spans[id.0 as usize].lo = name.at;
         self.advance();
         self.advance();
-        self.name_type(name, Written::Type)?;
+        let (own, value) = self.name_type(name, Written::Type)?;
         self.close(id, StmtKind::Pass);
-        Ok(())
+        self.give_form(own, name, value, true)
     }
 
     /// `Name = ...`, from the `=` on, if [`Parser::starts_alias`]. A single name stays a variable,
@@ -117,8 +127,9 @@ impl<'a> Parser<'a> {
         }
         let id = self.open();
         self.tree.stmt_spans[id.0 as usize].lo = name.at;
-        self.name_type(name, Written::Type)?;
+        let (own, value) = self.name_type(name, Written::Type)?;
         self.close(id, StmtKind::Pass);
+        self.give_form(own, name, value, true)?;
         Ok(true)
     }
 
@@ -144,9 +155,10 @@ impl<'a> Parser<'a> {
 
     fn add_variable(&mut self, name: Name) {
         let value = Span::new(self.ahead.lo, self.ahead.hi);
-        let name = self.meaning(name.sym);
+        let (at, name) = (name.at, self.meaning(name.sym));
         self.add_alias(Alias {
             name,
+            at,
             file: self.file,
             value,
             params: vec![],
@@ -161,8 +173,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `[T] = ...` after a name. It is read once here to find what is wrong with it, and its type
-    /// variables.
-    fn name_type(&mut self, name: Name, kind: Written) -> Result<()> {
+    /// variables. Returns the name that it has everywhere, and where the type is written.
+    fn name_type(&mut self, name: Name, kind: Written) -> Result<(Name, Span)> {
         if self.in_function || self.class.is_some() {
             return unsupported("a name for a type inside of other code is", self.tree.name_span(name));
         }
@@ -177,7 +189,15 @@ impl<'a> Parser<'a> {
         let outer = std::mem::replace(&mut self.in_header, true);
         // An empty place says that it isn't complete, for those that mention it in itself.
         let value = Span::new(from, from);
-        self.add_alias(Alias { name: name.sym, file: self.file, value, params: vec![], kind, is_recursive: false });
+        self.add_alias(Alias {
+            name: name.sym,
+            at: name.at,
+            file: self.file,
+            value,
+            params: vec![],
+            kind,
+            is_recursive: false,
+        });
         let ty = self.annotation()?;
         self.in_header = outer;
         let end = self.add(Expr::NoneValue, from);
@@ -194,7 +214,7 @@ impl<'a> Parser<'a> {
             self.tree.recursive.retain(|known| known.0.sym != name.sym);
             self.tree.recursive.push((name, ty));
         }
-        Ok(())
+        Ok((name, Span::new(from, self.last)))
     }
 
     /// Reads what a name for a type stands for if that only comes further down. A type can mention
@@ -245,13 +265,13 @@ impl<'a> Parser<'a> {
         if self.tok.sym == Sym::TYPE && self.ahead.kind == Kind::Name {
             self.advance();
             let name = self.name("a name for the type")?;
-            return self.name_type(name, Written::Statement);
+            return self.name_type(name, Written::Statement).map(|_| ());
         }
         let name = self.name("a name for the type")?;
         if self.is(Kind::Colon) && self.ahead.kind == Kind::Name && self.names_type(self.ahead.sym) {
             self.advance();
             self.advance();
-            return self.name_type(name, Written::Type);
+            return self.name_type(name, Written::Type).map(|_| ());
         }
         if self.is(Kind::Assign) && self.ahead.kind == Kind::Name && self.makes_new_type(self.ahead.sym) {
             return self.new_type_later(name);
@@ -263,7 +283,12 @@ impl<'a> Parser<'a> {
             self.add_variable(name);
             return Ok(());
         }
-        self.name_type(name, Written::Type)
+        self.name_type(name, Written::Type).map(|_| ())
+    }
+
+    /// The type parameters of a name for a type.
+    pub(super) fn params_of(&self, name: Sym) -> Vec<TypeParam> {
+        self.alias(name).map(|alias| self.aliases[alias].params.clone()).unwrap_or_default()
     }
 
     pub(super) fn alias(&self, name: Sym) -> Option<usize> {
@@ -296,9 +321,14 @@ impl<'a> Parser<'a> {
         }
         let span = self.tree.name_span(name);
         let text = self.tree.name(name);
+        let alias = &self.aliases[number];
+        let is_open = kind == Written::Type && self.source.needs_forms() && !alias.params.is_empty();
         if !self.in_type && kind == Written::Statement {
-            let problem = Diagnostic::unsupported(&format!("`{text}` from a `type` statement as a value is"), span);
-            return Err(Box::new(problem.help(format!("`{text} = ...` without `type` can be used as a value too"))));
+            return Ok(Some(self.alias_value(sym, self.aliases[number].at, span.lo)));
+        }
+        if !self.in_type && is_open && !self.is(Kind::OpenParen) {
+            let key = Name { sym, at: alias.at };
+            return Ok(Some(self.named_value(sym, key, span.lo)));
         }
         if !self.in_type && kind == Written::New {
             if !self.is(Kind::OpenParen) {
@@ -356,12 +386,9 @@ impl<'a> Parser<'a> {
         let ty = ty?;
         if !self.in_type {
             let is_called = self.is(Kind::OpenParen);
-            self.aliases_as_values.push(AsValue {
-                name: Name { sym, ..name },
-                from: ExprId::new(first),
-                value: ty,
-                is_called,
-            });
+            let form = Form::Named { at: self.aliases[number].at, key: sym, is_inline: true };
+            let used = AsValue::new(Name { sym, ..name }, ExprId::new(first), ty, form);
+            self.aliases_as_values.push(AsValue { is_called, ..used });
         }
         for span in &mut self.tree.expr_spans[first..] {
             if value.lo <= span.lo && span.hi <= value.hi {
@@ -378,9 +405,11 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         let locals = self.locals(|sym| all.iter().any(|used| used.name.sym == sym));
-        for AsValue { name, from, value, is_called } in all {
+        for used in all {
+            let AsValue { name, from, value, is_called, .. } = used;
             let at = value.index() as u32;
             if !locals.iter().any(|local| local.0 == name.sym && local.1 <= at && at < local.2) {
+                self.settle_form(&used)?;
                 continue;
             }
             if is_called {
@@ -479,15 +508,15 @@ impl<'a> Parser<'a> {
     }
 
     /// Reads a type that stands somewhere else.
-    fn read_again(&mut self, span: Span) -> Result<ExprId> {
+    pub(super) fn read_again(&mut self, span: Span) -> Result<ExprId> {
         self.deeper()?;
         let after = (self.tok, self.ahead, self.last);
         let place = self.lexer.enter(span.lo, span.hi);
         self.refill();
-        let ty = self.expression()?;
+        let ty = self.expression();
         self.lexer.leave(place);
         (self.tok, self.ahead, self.last) = after;
         self.depth -= 1;
-        Ok(ty)
+        ty
     }
 }

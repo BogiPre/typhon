@@ -79,6 +79,7 @@ mod spread;
 mod stops;
 mod subclass;
 mod text;
+mod type_values;
 mod types;
 mod unclear;
 mod unions;
@@ -173,6 +174,8 @@ pub struct Checked {
     pub notes: HashMap<ExprId, u32>,
     /// The classes that the program makes objects of.
     pub made: Set,
+    /// The functions that make them. The module's own code has no number.
+    pub makers: Vec<(u32, Option<u32>)>,
     /// Whether something handles a `RecursionError`, so that the program has to count its calls.
     pub counts_calls: bool,
     /// The `__new__` methods that always give back a new object of the class that they get.
@@ -375,6 +378,10 @@ pub fn check(source: &Source, tree: &mut Tree) -> Result<Checked, Vec<Diagnostic
         }
         return Ok(checked);
     }
+    // An annotation that can't be a value only matters to a program that asks for it.
+    let is_in = |span: &&Span, problem: &Diagnostic| (span.lo..span.hi).contains(&problem.main.span.lo);
+    let refused = problems.iter().filter_map(|problem| tree.read_as_values.iter().find(|span| is_in(span, problem)));
+    refused.for_each(|&span| source.refuse(span));
     problems.sort_by_key(|p| p.main.span.lo);
     Err(problems)
 }

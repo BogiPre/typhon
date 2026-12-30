@@ -299,7 +299,7 @@ impl Checker<'_, '_> {
                 (tree[StmtId(at)].kind, self.out.scope.get(Sym::GENERATOR_EXIT))
             {
                 // The manager is told that way that a loop doesn't want more.
-                self.out.made.insert(class.into());
+                self.note_made_by(class.into(), Some(current));
             }
         }
         let Some(problem) = (first.0..end.0).find_map(|at| self.trouble_around_yield(StmtId(at), is_manager)) else {

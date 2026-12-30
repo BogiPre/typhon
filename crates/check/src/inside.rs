@@ -560,7 +560,8 @@ impl Checker<'_, '_> {
             let known = &self.out.known;
             let holds = |ty: Ty| {
                 let mut found = false;
-                known.each_class(ty, |c| found |= known.root(c) == class);
+                // Those for classes only show a text of their own, and stay for good.
+                known.each_class(ty, |c| found |= known.root(c) == class && !known.is_held(Ty::Class(c)));
                 found
             };
             let mut open: Vec<u32> =

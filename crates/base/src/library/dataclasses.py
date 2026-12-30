@@ -4,6 +4,8 @@ from typing import Any, Callable, Never
 def RefuseLater(allowed: bool, text: str) -> None: ...
 
 MISSING = sentinel("MISSING")
+# Instead of a type that can't be a value, or has a class that isn't there yet when the table is made.
+_NO_VALUE = sentinel("_NO_VALUE")
 
 class FrozenInstanceError(AttributeError): pass
 
@@ -11,10 +13,11 @@ class FrozenInstanceError(AttributeError): pass
 def _frozen(action: str, name: str) -> Never:
     raise FrozenInstanceError(f"cannot {action} field {name!r}")
 
-# The compiler makes one for each line of a data class. The type is only there if it is a text.
+# The compiler makes one for each line of a data class. The type is a text, or
+# the value of the annotation.
 class Field[T = Any]:
     def __init__(
-        self, name: str, type: str | None, default: Any, default_factory: Callable[[], Any] | MISSING, init: bool,
+        self, name: str, type: Any, default: Any, default_factory: Callable[[], Any] | MISSING, init: bool,
         repr: bool, hash: bool | None, compare: bool, metadata: dict[str, Any] | None, doc: str | None, kw_only: bool,
         kind: str,
     ) -> None:
@@ -32,9 +35,9 @@ class Field[T = Any]:
         self._kind = kind
 
     @property
-    def type(self) -> str:
-        RefuseLater(self._type is not None, "the `type` of a field without `from __future__ import annotations` is not supported yet")
-        return self._type or ""
+    def type(self) -> Any:
+        RefuseLater(self._type is not _NO_VALUE, "the `type` of this field as a value is not supported yet")
+        return self._type
 
     def __repr__(self) -> str:
         RefuseLater(self.default_factory is MISSING, "showing the `default_factory` of a field is not supported yet")

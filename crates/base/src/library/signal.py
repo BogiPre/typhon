@@ -2,9 +2,10 @@
 # macOS: SIGEMT SIGINFO
 # Signals, and functions for them. A function runs at the next start of a loop, or while the program waits.
 from builtins.signals import NSIG, Sigmasks, Signals, SIGABRT, SIGALRM, SIGBUS, SIGCHLD, SIGCONT, SIGEMT, SIGFPE, SIGHUP, SIGILL, SIGINFO, SIGINT, SIGIO, SIGIOT, SIGKILL, SIGPIPE, SIGPROF, SIGQUIT, SIGSEGV, SIGSTOP, SIGSYS, SIGTERM, SIGTRAP, SIGTSTP, SIGTTIN, SIGTTOU, SIGURG, SIGUSR1, SIGUSR2, SIGVTALRM, SIGWINCH, SIGXCPU, SIGXFSZ
-from builtins.system import FrameType, _Waker, _call, _record, _wakers, SystemText, LastFailure, SystemCall, _failure, _write_part
+from builtins.system import _Waker, _call, _record, _wakers, SystemText, LastFailure, SystemCall, _failure, _write_part
 from enum import IntEnum
 from sys import platform, stderr
+from types import FrameType
 from typing import Any, Callable, Iterable
 
 def RefuseLater(allowed: bool, text: str) -> None: ...
@@ -49,7 +50,7 @@ def _run_handler(number: int) -> None:
         _wakeup.tell(number)
     handler = _handlers.get(number)
     if handler is not None:
-        handler(number, FrameType())
+        handler(number, FrameType(None))
 
 # A file that gets the number of each signal, for programs that wait for files.
 class _Wakeup:

@@ -1,0 +1,19 @@
+error[E0901]: setting `__annotations__` is not supported yet
+   --> tests/errors/library/annotations_set.py:13:1
+    |
+ 13 | move.__annotations__ = {}
+    | ^^^^^^^^^^^^^^^^^^^^
+
+error[E0901]: `del` for this is not supported yet
+   --> tests/errors/library/annotations_set.py:14:5
+    |
+ 14 | del move.__annotations__
+    |     ^^^^^^^^^^^^^^^^^^^^
+
+error[E0901]: this argument of `get_type_hints` is not supported yet
+   --> tests/errors/library/annotations_set.py:15:29
+    |
+ 15 | print(get_type_hints(Point, {}))
+    |                             ^
+
+3 errors in tests/errors/library/annotations_set.py

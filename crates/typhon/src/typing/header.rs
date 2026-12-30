@@ -162,9 +162,8 @@ impl Header {
                 }
                 continue;
             }
-            if *file == Source::PRELUDE && class == "traceback" {
-                ty = replaced(&ty, class, "TracebackType");
-                self.needs("types", "TracebackType");
+            if *file == Source::PRELUDE && matches!(&**class, "FrameType" | "TracebackType") {
+                self.needs("types", class);
                 continue;
             }
             // One of the file's own names may have replaced the class.

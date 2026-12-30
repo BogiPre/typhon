@@ -148,7 +148,7 @@ impl Checker<'_, '_> {
         let known = number(old).filter(|_| old.returns.is_some());
         let known = known.and_then(|index| self.out.signatures[index].returns);
         let is_open = known.is_some_and(|ty| ty != Ty::None && self.out.known.fits(Ty::None, ty));
-        let is_nothing = is_open && new.returns.is_none() && self.gives_nothing(new);
+        let is_nothing = is_open && new.returns.is_none() && gives_nothing(self.tree, new);
         let (before, after) = (self.tree.params(old), self.tree.params(new));
         let params = after.iter().zip(before).skip((new.kind != MethodKind::Static) as usize);
         // In an enum below another one, the same code can return something else.
@@ -178,13 +178,6 @@ impl Checker<'_, '_> {
                 clues.written.insert(slot, (ty, at));
             }
         }
-    }
-
-    fn gives_nothing(&self, function: &Function) -> bool {
-        let is_value =
-            |kind| matches!(kind, StmtKind::Return(Some(value)) if !matches!(self.tree[value], Expr::NoneValue));
-        let has_code = !function.yields && !function.remarks.is_abstract;
-        has_code && !own::statements(self.tree, function).any(is_value)
     }
 
     /// A value goes where this type belongs.
@@ -700,4 +693,11 @@ impl Checker<'_, '_> {
             _ => None,
         }
     }
+}
+
+/// Whether no `return` of a function has a value.
+pub(super) fn gives_nothing(tree: &Tree, function: &Function) -> bool {
+    let is_value = |kind| matches!(kind, StmtKind::Return(Some(value)) if !matches!(tree[value], Expr::NoneValue));
+    let has_code = !function.yields && !function.remarks.is_abstract;
+    has_code && !own::statements(tree, function).any(is_value)
 }

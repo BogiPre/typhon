@@ -183,6 +183,7 @@ pub struct Outside {
     in_text: bool,
     open: usize,
     limit: usize,
+    end: usize,
 }
 
 impl<'a> Lexer<'a> {
@@ -218,6 +219,16 @@ impl<'a> Lexer<'a> {
     pub fn is_called(&self, from: u32) -> bool {
         let rest = &self.text[from as usize..self.end];
         rest.trim_start_matches(|c| is_in_name(c) || c == '.' || c == ' ').starts_with('(')
+    }
+
+    /// Whether what follows the brackets that open here makes an object, or asks for something of the
+    /// class: `list[int]()`.
+    pub fn makes_object(&self, from: u32) -> bool {
+        let end = self.skim(from).find(|&(_, byte, depth)| depth == 0 && byte == b']');
+        end.is_some_and(|(at, ..)| {
+            let rest = &self.text[at + 1..self.end];
+            rest.starts_with('(') || rest.starts_with('.') && !rest.starts_with(".__")
+        })
     }
 
     /// Whether the bracket that opens here is around what comes after `with`, and not only the
@@ -295,7 +306,7 @@ impl<'a> Lexer<'a> {
 
     /// The text from here on without comments and what is in strings, with how many more
     /// brackets are open than at the start.
-    fn skim(&self, from: u32) -> impl Iterator<Item = (usize, u8, i32)> {
+    pub fn skim(&self, from: u32) -> impl Iterator<Item = (usize, u8, i32)> {
         let bytes = &self.bytes[..self.end];
         let (mut at, mut depth) = (from as usize, 0);
         std::iter::from_fn(move || {
@@ -383,14 +394,17 @@ impl<'a> Lexer<'a> {
             in_text: std::mem::replace(&mut self.in_text, false),
             open: self.open.len(),
             limit: std::mem::replace(&mut self.limit, hi as usize),
+            end: self.end,
         };
+        // What the user wrote can be behind the text for the compiler.
+        self.end = self.end.max(self.limit);
         self.open.push(lo);
         outside
     }
 
     pub fn leave(&mut self, to: Outside) {
         (self.at, self.line_start, self.dedents) = (to.at, to.line_start, to.dedents);
-        (self.in_text, self.limit) = (to.in_text, to.limit);
+        (self.in_text, self.limit, self.end) = (to.in_text, to.limit, to.end);
         self.open.truncate(to.open);
     }
 
@@ -704,6 +718,7 @@ impl<'a> Lexer<'a> {
                 }
                 return Some(self.token(Kind::Conversion, lo));
             }
+            0 if lo >= self.limit => return Some(self.token(Kind::End, lo)),
             0 if lo >= self.end => return Some(self.finish()),
             _ => {
                 let c = self.text[lo..].chars().next().unwrap_or(' ');
@@ -721,12 +736,15 @@ impl<'a> Lexer<'a> {
     #[inline]
     fn skip_comment(&mut self) {
         loop {
-            let found = find(self.word_at(self.at), b'\n');
+            let word = self.word_at(self.at);
+            // A type that is read again can have a comment after it. Then zeros end the text.
+            let is_behind = self.at >= self.end;
+            let found = find(word, b'\n') | if is_behind { find(word, 0) } else { 0 };
             if found != 0 {
                 self.at += found.trailing_zeros() as usize / 8;
                 return;
             }
-            if self.at + 8 >= self.end {
+            if !is_behind && self.at + 8 >= self.end {
                 self.at = self.end;
                 return;
             }

@@ -83,6 +83,19 @@ comprehension over a temporary list, the last item goes one step earlier or late
   which makes every call slower. In others, functions can call each other some million times, and then the program ends
   with a `RecursionError`. No `except Exception` catches that one.
 - **The end of the memory.** A `MemoryError` can be caught for a list, a text or bytes of a size that no computer has.
+- **`sys.excepthook` and `traceback`** work as in CPython. A hook runs where the exception ends the program.
+
+## Types as values
+
+- **A type is also an object:** `list[int]`, `int | None`, `Optional[str]`, names from a `type` statement and type
+  parameters have CPython's text, order and comparison, and `get_origin` and `get_args` take them apart. A program without
+  such a value has none of this in it.
+- **Annotations can be read** with `__annotations__`, `get_type_hints`, `annotationlib.get_annotations` and the `type` of a
+  dataclass field. Each is computed when somebody asks for it, as in CPython, so a name that is missing is a `NameError`
+  there and nowhere else.
+- Setting or deleting `__annotations__` is refused. What can't be a value yet stops the program where somebody asks for it:
+  the annotations of a function inside of a generic one, the `type` of a field with a type parameter or a name that comes
+  later, and `Format.FORWARDREF` for a name that is missing.
 
 ## Async
 

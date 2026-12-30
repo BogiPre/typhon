@@ -104,7 +104,10 @@ impl Builder<'_, '_, '_> {
                 self.fit(given, wanted)
             }
             (Some(origin), _) => self.fact(program.about_origin(origin, what), wanted),
-            (_, Ty::Type(class)) => self.fact(program.about_class(class, what), wanted),
+            (_, Ty::Type(class)) => {
+                let class = &program.tree.classes[class as usize];
+                self.fact(program.tree.about_written_class(class, what), wanted)
+            }
             (_, Ty::BuiltIn(builtin)) => self.fact(program.about_origin(Origin::BuiltIn(builtin), what), wanted),
             (_, Ty::ClassOf(class)) => {
                 let value = self.class_value(object);
@@ -152,6 +155,8 @@ impl Builder<'_, '_, '_> {
                         self.fails(Failure::NotYet, "the `__doc__` of the class of a class is not supported yet");
                         return self.zero(wanted);
                     }
+                    // The library knows that a class that is built in has none.
+                    Detail::Place => return self.fact(Detail::no_place("type"), wanted),
                 };
                 let text = self.call_function(function, &[value]).expect("it returns a text");
                 self.fit(text, wanted)
@@ -182,7 +187,7 @@ impl Builder<'_, '_, '_> {
             }),
             _ => match what {
                 Detail::Module => self.fact(Fact::Text("builtins".into()), wanted),
-                Detail::Doc => self.fact(Fact::Unknown, wanted),
+                Detail::Doc | Detail::Place => self.fact(Fact::Unknown, wanted),
                 Detail::Name | Detail::Qualified => self.type_name(value, ty),
             },
         }
@@ -333,6 +338,8 @@ impl Builder<'_, '_, '_> {
     /// is the one without it.
     fn told_by(&mut self, fact: Fact, asked: Asked) -> Val {
         let fact = match fact {
+            // Only `__annotations__` is missing there, `get_type_hints` still finds them.
+            Fact::Text(place) if asked.is_behind && asked.what == Detail::Place => Fact::Text(format!("={place}")),
             Fact::Missing(_) if asked.is_behind => {
                 let name = self.program.tree.symbols.name(asked.what.sym());
                 Fact::Missing(format!("{CACHED} object has no attribute '{name}'"))

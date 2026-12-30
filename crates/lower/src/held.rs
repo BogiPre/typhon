@@ -31,7 +31,11 @@ impl Program<'_, '_> {
             _ => None,
         });
         let [Some(name), Some(qualified), Some(module)] = known else { return None };
-        let mut all: Vec<i64> = self.checked.known.above(class).map(|above| self.number_of(above)).collect();
+        let line: Vec<u16> = self.checked.known.above(class).collect();
+        let mut all: Vec<i64> = line.iter().map(|&above| self.number_of(above)).collect();
+        all.extend(
+            line.iter().filter_map(|&above| self.tree.abstract_name(&self.tree.classes[above as usize])).map(number_of),
+        );
         all.push(number_of(OBJECT));
         let is_protocol = self.tree.classes[class as usize].protocol != Protocol::No;
         let kind = self.tree.name_of_kind(class.into());
@@ -41,6 +45,20 @@ impl Program<'_, '_> {
             names: [name, qualified, module],
             above: above(&all),
             kind: if is_protocol { String::new() } else { kind.unwrap_or_default().into() },
+        })
+    }
+
+    /// The same for a class that the program names. The objects of a `Generator` have another one.
+    fn parts_of_written(&self, class: u16) -> Option<Parts> {
+        let tree = self.tree;
+        let Some(name) = tree.abstract_name(&tree.classes[class as usize]) else { return self.parts_of_class(class) };
+        let all = [number_of(name), number_of(OBJECT)];
+        Some(Parts {
+            number: all[0],
+            text: format!("<class 'collections.abc.{name}'>"),
+            names: [name.into(), name.into(), "collections.abc".into()],
+            above: above(&all),
+            kind: String::new(),
         })
     }
 
@@ -70,9 +88,12 @@ impl Program<'_, '_> {
 
 const OBJECT: &str = "object";
 
+/// The classes without code that have a number like those that are built in.
+const OTHERS: [&str; 7] = [OBJECT, "NoneType", "Iterator", "AsyncIterator", "Generator", "AsyncGenerator", "Coroutine"];
+
 /// The number of a class that is built in. It is below zero, where no other class is.
 fn number_of(name: &str) -> i64 {
-    let others = [OBJECT, "NoneType"].iter().position(|&other| other == name).map(|at| Builtin::ALL.len() + at);
+    let others = OTHERS.iter().position(|&other| other == name).map(|at| Builtin::ALL.len() + at);
     let place = others.or_else(|| Builtin::ALL.iter().position(|builtin| builtin.name() == name));
     -1 - place.expect("these are all") as i64
 }
@@ -108,7 +129,7 @@ impl Builder<'_, '_, '_> {
                 })
             }
             (Ty::BuiltIn(builtin), _) => Some(self.held_as(Some(parts_of(builtin.name())))),
-            (Ty::Type(class), _) => Some(self.held_as(self.program.parts_of_class(class))),
+            (Ty::Type(class), _) => Some(self.held_as(self.program.parts_of_written(class))),
             _ => None,
         }
     }
@@ -170,9 +191,10 @@ impl Builder<'_, '_, '_> {
             }
             Ty::Class(_) => {
                 let typer = known.held.expect("this is one").typer;
-                let last = parts_of(Builtin::Type.name());
-                let last = [value, self.int(last.number), self.literal_text(last.above)];
-                self.call_function(typer, &last).expect("it returns the object")
+                let kind = parts_of(Builtin::Type.name());
+                let free = -1 - (Builtin::ALL.len() + OTHERS.len()) as i64;
+                let args = [value, self.int(kind.number), self.literal_text(kind.above), self.int(free)];
+                self.call_function(typer, &args).expect("it returns the object")
             }
             Ty::ClassOf(_) | Ty::Type(_) | Ty::BuiltIn(_) => {
                 self.refuse_held("keeping the type of a class is not supported yet")

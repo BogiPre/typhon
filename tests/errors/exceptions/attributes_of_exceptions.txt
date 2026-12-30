@@ -38,7 +38,7 @@ help: convert it
  10 | error.__suppress_context__ = bool(3)
     |                              +++++ +
 
-error[E0201]: expected a `traceback | None`, found an `int`
+error[E0201]: expected a `TracebackType | None`, found an `int`
    --> tests/errors/exceptions/attributes_of_exceptions.py:11:23
     |
  11 | error.__traceback__ = 3
@@ -100,7 +100,7 @@ error[E0206]: `trace` might be `None` here
    --> tests/errors/exceptions/attributes_of_exceptions.py:20:7
     |
  19 | trace = error.__traceback__
-    | ----- this is a `traceback | None`
+    | ----- this is a `TracebackType | None`
  20 | print(trace.tb_lineno)
     |       ^^^^^
     |
@@ -127,7 +127,7 @@ error[E0901]: `co_flags` of a `code` is not supported yet
  22 |     print(trace.tb_lasti, trace.tb_frame.f_lineno, trace.tb_frame.f_code.co_flags, trace.nothing)
     |                                                                          ^^^^^^^^
 
-error[E0303]: a `traceback` has no attribute `nothing`
+error[E0303]: a `TracebackType` has no attribute `nothing`
    --> tests/errors/exceptions/attributes_of_exceptions.py:22:90
     |
  22 |     print(trace.tb_lasti, trace.tb_frame.f_lineno, trace.tb_frame.f_code.co_flags, trace.nothing)

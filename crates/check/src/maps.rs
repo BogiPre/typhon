@@ -242,24 +242,34 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// The part of a value that keeps it from being a key.
-    fn not_a_key(&self, ty: Ty) -> Ty {
+    /// The part of a value that keeps it from being a key. Nothing if the only way to it goes through
+    /// one of the `outer` types, which contain this one.
+    fn not_a_key(&self, ty: Ty, outer: &mut Vec<Ty>) -> Option<Ty> {
         let known = &self.out.known;
+        if outer.contains(&known.sure(ty)) {
+            return None;
+        }
         let of = |function: u32| self.tree.functions[function as usize].class;
-        let is_wrong = |ty: &Ty| !known.can_be_key(*ty, &of);
-        let inside = match known.sure(ty) {
+        let parts: Vec<Ty> = match known.sure(ty) {
             Ty::Class(class) if known.is_union(ty) => {
-                known.classes[class as usize].of.iter().map(|&class| Ty::Class(class)).find(is_wrong)
+                known.classes[class as usize].of.iter().map(|&class| Ty::Class(class)).collect()
             }
-            Ty::Union(_) => known.choices(known.sure(ty)).into_iter().find(is_wrong),
+            Ty::Union(_) => known.choices(known.sure(ty)),
             Ty::Class(class) => {
                 let class = &known.classes[class as usize];
                 let is_frozen = class.method(Sym::EQ).is_none() && class.data.is_some_and(|data| data.frozen);
-                class.fields.iter().filter(|_| is_frozen).filter_map(|f| f.ty).find(is_wrong)
+                class.fields.iter().filter(|_| is_frozen).filter_map(|f| f.ty).collect()
             }
-            sure => known.parts(sure).unwrap_or_default().iter().copied().find(is_wrong),
+            sure => known.parts(sure).unwrap_or_default().to_vec(),
         };
-        inside.map_or(known.sure(ty), |inside| self.not_a_key(inside))
+        let mut wrong = parts.into_iter().filter(|&ty| !known.can_be_key(ty, &of)).peekable();
+        if wrong.peek().is_none() {
+            return Some(known.sure(ty));
+        }
+        outer.push(known.sure(ty));
+        let found = wrong.find_map(|ty| self.not_a_key(ty, outer));
+        outer.pop();
+        found
     }
 
     /// Reports that this can't be a key, or that an object of the library around it can't be one.
@@ -273,7 +283,7 @@ impl Checker<'_, '_> {
     #[cold]
     fn no_key(&self, id: ExprId, ty: Ty) -> Diagnostic {
         let known = &self.out.known;
-        let wrong = self.not_a_key(ty);
+        let wrong = self.not_a_key(ty, &mut vec![]).expect("the way to it isn't endless");
         if known.is_function(wrong) {
             let problem = Diagnostic::unsupported("a function as a key is", self.tree.span(id));
             return problem.help("its name can be the key: `function.__name__`");

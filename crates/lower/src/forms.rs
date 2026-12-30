@@ -481,7 +481,7 @@ fn only_sets(tree: &Tree, init: &Function) -> bool {
 
 /// The name of a class with its module, which it can also say itself: `__module__ = "_csv"`.
 pub fn name_of_class(tree: &Tree, class: &typhon_syntax::Class) -> String {
-    let name = &tree.name_of_class(class.name);
+    let name = &tree.qualified_name(class.name);
     let own = tree.shared[class.shared.range()].iter().find(|shared| tree.name(shared.name) == "__module__");
     match own.map(|own| tree[own.value]) {
         Some(Expr::Str(module)) => format!("{}.{name}", tree.texts[module as usize]),
@@ -491,9 +491,8 @@ pub fn name_of_class(tree: &Tree, class: &typhon_syntax::Class) -> String {
 
 /// A name with the module that it comes from. What is built in has none.
 pub fn full_name(tree: &Tree, file: u32, name: &str) -> String {
-    match file as usize {
-        Source::MAIN => format!("__main__.{name}"),
-        file if file == Source::PRELUDE || Source::is_everywhere(file) => name.into(),
-        file => format!("{}.{name}", tree.modules[file]),
+    match tree.module_of_class(file, name) {
+        "builtins" => name.into(),
+        module => format!("{module}.{name}"),
     }
 }

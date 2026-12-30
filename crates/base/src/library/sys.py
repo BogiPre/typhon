@@ -1,4 +1,4 @@
-# Later: activate_stack_trampoline addaudithook base_exec_prefix base_prefix breakpointhook builtin_module_names call_tracing deactivate_stack_trampoline displayhook excepthook exec_prefix executable get_asyncgen_hooks get_coroutine_origin_tracking_depth get_lazy_imports get_lazy_imports_filter getallocatedblocks getdlopenflags getrefcount getsizeof getunicodeinternedsize is_remote_debug_enabled is_stack_trampoline_active lazy_modules meta_path modules monitoring orig_argv path path_hooks path_importer_cache prefix remote_exec set_asyncgen_hooks set_coroutine_origin_tracking_depth set_lazy_imports set_lazy_imports_filter setdlopenflags setprofile settrace thread_info unraisablehook
+# Later: activate_stack_trampoline addaudithook base_exec_prefix base_prefix breakpointhook builtin_module_names call_tracing deactivate_stack_trampoline displayhook exec_prefix executable get_asyncgen_hooks get_coroutine_origin_tracking_depth get_lazy_imports get_lazy_imports_filter getallocatedblocks getdlopenflags getrefcount getsizeof getunicodeinternedsize is_remote_debug_enabled is_stack_trampoline_active lazy_modules meta_path modules monitoring orig_argv path path_hooks path_importer_cache prefix remote_exec set_asyncgen_hooks set_coroutine_origin_tracking_depth set_lazy_imports set_lazy_imports_filter setdlopenflags setprofile settrace thread_info unraisablehook
 # The program and what is around it.
 from io import TextIOBase, TextIOWrapper
 from types import TracebackType
@@ -330,3 +330,6 @@ _STANDARD = (
     "zipapp zipfile zipimport zlib zoneinfo "
 )
 stdlib_module_names = frozenset(_STANDARD.split())
+
+# This file needs what is above.
+from builtins.hooks import excepthook  # if named

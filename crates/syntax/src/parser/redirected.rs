@@ -48,6 +48,7 @@ impl<'a> Parser<'a> {
             "__stdin__" => "stdin",
             "__stdout__" => "stdout",
             "__stderr__" => "stderr",
+            "__excepthook__" => "excepthook",
             _ => return None,
         };
         Some(self.of_library(file, other))

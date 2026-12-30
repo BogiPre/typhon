@@ -12,6 +12,7 @@ import ast
 import builtins
 import concurrent.futures
 import importlib
+import keyword
 import os
 import re
 import subprocess
@@ -159,7 +160,7 @@ def public_names(module: str) -> list[str] | None:
         )
 
     names = getattr(found, "__all__", None) or [name for name, value in vars(found).items() if is_own(value)]
-    return sorted({name for name in names if not name.startswith("_")})
+    return sorted({name for name in names if not name.startswith("_") and not keyword.iskeyword(name)})
 
 
 def modules() -> dict[str, list[str]]:

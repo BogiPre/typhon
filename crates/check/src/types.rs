@@ -398,7 +398,11 @@ impl Types {
             extras: None,
             open: vec![],
             variable,
-            text: text.trim_start_matches(|c| c == '_' && is_only_base).to_string(),
+            text: match text.strip_prefix(plain) {
+                _ if is_only_base => text.trim_start_matches('_').to_string(),
+                Some(types) => format!("{}{types}", Source::written_name(file, plain)),
+                None => text.to_string(),
+            },
             kind: ClassKind::Written,
             like: class.like,
             for_built_in: Builtin::ALL

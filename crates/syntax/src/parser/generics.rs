@@ -13,6 +13,13 @@ pub(super) struct Start {
     pub functions: u32,
 }
 
+/// What `TypeVar("T", covariant=True)` says only to those that show the type variable.
+pub(super) struct NewParam<'a> {
+    pub name: Cow<'a, str>,
+    /// What stands before the name then.
+    pub sign: &'static str,
+}
+
 impl<'a> Parser<'a> {
     /// Gets ready for something that can have type parameters. `T` only means something in there.
     pub(super) fn start_generic(&self) -> Start {
@@ -71,6 +78,18 @@ impl<'a> Parser<'a> {
         let id = self.open();
         self.tree.stmt_spans[id.0 as usize].lo = name.at;
         self.advance();
+        let own = Name { sym: self.tree.symbols.fresh(self.tree.symbols.name(written)), ..name };
+        let (param, about) = self.new_type_param(own)?;
+        self.close(id, StmtKind::Pass);
+        let number = self.tree.type_vars.len() as u16;
+        self.give_type_variable(&param, &about)?;
+        self.tree.type_vars.push(param);
+        self.here().helpers.push((written, Helper::TypeVar(number)));
+        Ok(())
+    }
+
+    /// `TypeVar("T", bound=Shape)` itself, for a type parameter with this name.
+    pub(super) fn new_type_param(&mut self, name: Name) -> Result<(TypeParam, NewParam<'a>)> {
         let stands_for = match self.helper(self.tok.sym) {
             Some(Helper::NewParamSpec) => StandsFor::Params,
             Some(Helper::NewTypeVarTuple) => StandsFor::Types,
@@ -82,9 +101,9 @@ impl<'a> Parser<'a> {
         if !self.is(Kind::Str) {
             return self.unexpected("the name of the type variable as a string");
         }
-        self.advance();
-        let own = Name { sym: self.tree.symbols.fresh(self.tree.symbols.name(written)), ..name };
-        let mut param = TypeParam { name: own, bound: None, choices: vec![], default: None, stands_for };
+        let text = self.advance();
+        let mut about = NewParam { name: self.lexer.text_value(text)?, sign: "~" };
+        let mut param = TypeParam { name, bound: None, choices: vec![], default: None, stands_for };
         while self.eat(Kind::Comma) && !self.is(Kind::CloseParen) {
             if !(self.is(Kind::Name) && self.ahead.kind == Kind::Assign) {
                 param.choices.push(self.annotation()?);
@@ -95,7 +114,16 @@ impl<'a> Parser<'a> {
             match self.tree.name(option) {
                 "bound" => param.bound = Some(self.annotation()?),
                 "default" => param.default = Some(self.annotation()?),
-                "covariant" | "contravariant" | "infer_variance" => _ = self.expression()?,
+                option @ ("covariant" | "contravariant" | "infer_variance") => {
+                    let value = self.expression()?;
+                    if matches!(self.tree[value], Expr::Bool(true)) {
+                        about.sign = match option {
+                            "covariant" => "+",
+                            "contravariant" => "-",
+                            _ => "",
+                        };
+                    }
+                }
                 text => {
                     let what = format!("the option `{text}` of `TypeVar` is");
                     return unsupported(&what, self.tree.name_span(option));
@@ -105,11 +133,7 @@ impl<'a> Parser<'a> {
         self.expect(Kind::CloseParen)?;
         let end = self.add(Expr::NoneValue, lo);
         self.tree.exprs[start.index()] = Expr::Skip(end);
-        self.close(id, StmtKind::Pass);
-        let number = self.tree.type_vars.len() as u16;
-        self.tree.type_vars.push(param);
-        self.here().helpers.push((written, Helper::TypeVar(number)));
-        Ok(())
+        Ok((param, about))
     }
 
     /// `AnyStr` in a type, which everybody shares.

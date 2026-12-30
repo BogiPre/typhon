@@ -5,12 +5,26 @@ import time
 from builtins.formats import _braces, _dollars, _named_places, _names_after_dollars, _names_in_braces, _percent
 from collections.abc import Callable, Iterable, Mapping
 from io import TextIOBase, TextIOWrapper, open
-from traceback import format_exception
+from traceback import _whole
+from types import TracebackType
 from typing import Any, Literal, TextIO
 from warnings import _current_show, _deprecated_here, _set_showwarning, formatwarning
 
 def RefuseLater(allowed: bool, text: str) -> None: ...
 def TimeText(format: str, seconds: int, is_local: int) -> str: ...
+
+# `exc_info=`: whether to tell the exception that is being handled, or which one instead.
+type _ExcInfo = bool | BaseException | tuple[type[BaseException] | None, BaseException | None, TracebackType | None] | None
+
+def _told_error(exc_info: _ExcInfo) -> BaseException | None:
+    if isinstance(exc_info, tuple):
+        _, error, trace = exc_info
+        is_whole = error is None or trace is not None and trace is error.__traceback__
+        RefuseLater(is_whole, "`exc_info` with an exception without its own traceback is not supported yet")
+        return error
+    if isinstance(exc_info, bool):
+        return sys.exception() if exc_info else None
+    return exc_info
 
 NOTSET = 0
 DEBUG = 10
@@ -289,8 +303,7 @@ class Formatter:
         return _percent(with_parts, (text, record.msecs)) if with_parts else text
 
     def formatException(self, ei: BaseException) -> str:
-        text = "".join(format_exception(ei))
-        return text[:-1] if text.endswith("\n") else text
+        return _whole(ei).removesuffix("\n")
 
     def formatStack(self, stack_info: str) -> str:
         return stack_info
@@ -440,10 +453,9 @@ class Handler(Filterer):
         if not raiseExceptions:
             return
         error = sys.exception()
-        lines = ["--- Logging error ---\n", *format_exception(error)]
-        lines.append(f"Message: {record.msg!r}\nArguments: {record.args!r}\n")
+        text = f"--- Logging error ---\n{_whole(error)}Message: {record.msg!r}\nArguments: {record.args!r}\n"
         try:
-            sys.stderr.write("".join(lines))
+            sys.stderr.write(text)
         except OSError:
             pass
 
@@ -640,16 +652,14 @@ class Logger(Filterer):
             self.callHandlers(record)
 
     def _log(
-        self, level: int, msg: object, args: tuple[object, ...], exc_info: bool | BaseException | None,
+        self, level: int, msg: object, args: tuple[object, ...], exc_info: _ExcInfo,
         stack_info: bool, stacklevel: int, extra: Mapping[str, object] | None, place: str,
     ) -> None:
         RefuseLater(not stack_info, "`stack_info` is not supported yet")
-        error = sys.exception() if isinstance(exc_info, bool) else exc_info
-        if isinstance(exc_info, bool) and not exc_info:
-            error = None
+        error = _told_error(exc_info)
         path, line, function, _, _ = (place or "\0000\0\0\0").split("\0")
         record = _factory(self.name, level, path, int(line), msg, args, error, function, None)
-        if isinstance(exc_info, bool) and exc_info and error is None:
+        if error is None and exc_info:
             record.exc_text = "NoneType: None"
         record._place_is_known = stacklevel == 1 and place != ""
         if extra is not None:
@@ -662,7 +672,7 @@ class Logger(Filterer):
         self.handle(record)
 
     def log(
-        self, level: int, msg: object, *args: object, exc_info: bool | BaseException | None = None,
+        self, level: int, msg: object, *args: object, exc_info: _ExcInfo = None,
         stack_info: bool = False, stacklevel: int = 1, extra: Mapping[str, object] | None = None,
         _place: str = __place__,
     ) -> None:
@@ -670,56 +680,56 @@ class Logger(Filterer):
             self._log(level, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def debug(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(DEBUG):
             self._log(DEBUG, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def info(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(INFO):
             self._log(INFO, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def warning(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(WARNING):
             self._log(WARNING, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def warn(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         _deprecated_here("The 'warn' method is deprecated, use 'warning' instead", _place)
         self.warning(msg, *args, exc_info=exc_info, stack_info=stack_info, stacklevel=stacklevel, extra=extra, _place=_place)
 
     def error(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(ERROR):
             self._log(ERROR, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def exception(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = True, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = True, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(ERROR):
             self._log(ERROR, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def critical(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(CRITICAL):
             self._log(CRITICAL, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def fatal(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(CRITICAL):
@@ -836,7 +846,7 @@ class LoggerAdapter:
         return self.logger.hasHandlers()
 
     def _log(
-        self, level: int, msg: object, args: tuple[object, ...], exc_info: bool | BaseException | None,
+        self, level: int, msg: object, args: tuple[object, ...], exc_info: _ExcInfo,
         stack_info: bool, stacklevel: int, extra: Mapping[str, object] | None, place: str,
     ) -> None:
         kwargs: dict[str, object] = {}
@@ -852,7 +862,7 @@ class LoggerAdapter:
         self.logger._log(level, msg, args, exc_info, stack_info, stacklevel, more, place)
 
     def log(
-        self, level: int, msg: object, *args: object, exc_info: bool | BaseException | None = None,
+        self, level: int, msg: object, *args: object, exc_info: _ExcInfo = None,
         stack_info: bool = False, stacklevel: int = 1, extra: Mapping[str, object] | None = None,
         _place: str = __place__,
     ) -> None:
@@ -860,56 +870,56 @@ class LoggerAdapter:
             self._log(level, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def debug(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(DEBUG):
             self._log(DEBUG, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def info(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(INFO):
             self._log(INFO, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def warning(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(WARNING):
             self._log(WARNING, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def warn(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         _deprecated_here("The 'warn' method is deprecated, use 'warning' instead", _place)
         self.warning(msg, *args, exc_info=exc_info, stack_info=stack_info, stacklevel=stacklevel, extra=extra, _place=_place)
 
     def error(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(ERROR):
             self._log(ERROR, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def exception(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = True, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = True, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(ERROR):
             self._log(ERROR, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def critical(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(CRITICAL):
             self._log(CRITICAL, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
     def fatal(
-        self, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+        self, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
         stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
     ) -> None:
         if self.isEnabledFor(CRITICAL):
@@ -953,7 +963,7 @@ def basicConfig(
         root.setLevel(level)
 
 def log(
-    level: int, msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    level: int, msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -962,7 +972,7 @@ def log(
         root._log(level, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def debug(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -971,7 +981,7 @@ def debug(
         root._log(DEBUG, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def info(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -980,7 +990,7 @@ def info(
         root._log(INFO, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def warning(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -989,14 +999,14 @@ def warning(
         root._log(WARNING, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def warn(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     _deprecated_here("The 'warn' function is deprecated, use 'warning' instead", _place)
     warning(msg, *args, exc_info=exc_info, stack_info=stack_info, stacklevel=stacklevel, extra=extra, _place=_place)
 
 def error(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -1005,7 +1015,7 @@ def error(
         root._log(ERROR, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def exception(
-    msg: object, *args: object, exc_info: bool | BaseException | None = True, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = True, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -1014,7 +1024,7 @@ def exception(
         root._log(ERROR, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def critical(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:
@@ -1023,7 +1033,7 @@ def critical(
         root._log(CRITICAL, msg, args, exc_info, stack_info, stacklevel, extra, _place)
 
 def fatal(
-    msg: object, *args: object, exc_info: bool | BaseException | None = None, stack_info: bool = False,
+    msg: object, *args: object, exc_info: _ExcInfo = None, stack_info: bool = False,
     stacklevel: int = 1, extra: Mapping[str, object] | None = None, _place: str = __place__,
 ) -> None:
     if not root.handlers:

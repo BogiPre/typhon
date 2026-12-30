@@ -5,6 +5,7 @@
 //! right before its body and knows where that ends, so a function's statements are one
 //! slice.
 
+use crate::about::Detail;
 use crate::{Builtin, Generic, Sym, Symbols, TypeParam};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -759,7 +760,7 @@ pub struct Remarks {
     /// `@wraps(other)`: its `__name__` is the one of another function, and so is the rest that is in
     /// [`Detail::ALL`], if somebody asks for it. Variables of the module have them, or if the
     /// function is inside another one, it takes them along after its defaults.
-    pub renamed: [Option<Sym>; 4],
+    pub renamed: [Option<Sym>; Detail::ALL.len()],
     /// It only calls what a decorator made of this function, which was a method.
     pub forwards: Option<u32>,
     /// It takes what another function takes, and does more with that than pass it on.
@@ -1079,6 +1080,10 @@ pub struct Tree<'a> {
     pub abstract_classes: Vec<u32>,
     /// The function that runs all tests, which nobody wrote.
     pub tests: Option<u32>,
+    /// The functions that note the annotations of a file. Only its first statement calls them.
+    pub noted: Vec<u32>,
+    /// The annotations that those read as values, where the user wrote them.
+    pub read_as_values: Vec<Span>,
     /// The last statement of the program, if that runs even after an exception.
     pub at_exit: Option<StmtId>,
     pub params: Vec<Param>,
@@ -1124,14 +1129,17 @@ impl<'a> Tree<'a> {
         self.nested.iter().find(|nested| nested.class.at == class.at)
     }
 
-    /// The name of a class with those around it, as in `Tree.Node`.
+    /// What a type is called that is a class. That of a sentinel has the name of its only object.
     pub fn name_of_class(&self, class: Name) -> Cow<'a, str> {
-        if let Some(sentinel) = self.sentinels.iter().find(|sentinel| sentinel.1 == class.sym) {
-            return self.symbols.name(sentinel.0).into();
-        }
+        let sentinel = self.sentinels.iter().find(|sentinel| sentinel.1 == class.sym);
+        sentinel.map_or_else(|| self.qualified_name(class), |sentinel| self.symbols.name(sentinel.0).into())
+    }
+
+    /// The name of a class with those around it, as in `Tree.Node`.
+    pub fn qualified_name(&self, class: Name) -> Cow<'a, str> {
         let Some(nested) = self.nested_at(class) else { return self.name(class).into() };
         let around = self.nested.iter().find(|other| other.class.sym == nested.around);
-        let around = around.map_or(self.symbols.name(nested.around).into(), |around| self.name_of_class(around.class));
+        let around = around.map_or(self.symbols.name(nested.around).into(), |around| self.qualified_name(around.class));
         format!("{around}.{}", self.name(class)).into()
     }
 

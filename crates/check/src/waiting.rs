@@ -559,7 +559,7 @@ impl Checker<'_, '_> {
             if (code.yields || code.remarks.is_async)
                 && let Some(Ty::Class(class)) = returns.filter(|&returns| self.waits(returns).is_some())
             {
-                self.out.made.insert(class.into());
+                self.note_made_by(class.into(), Some(number as u32));
                 self.out.kept_generators.push((number as u32, class));
             }
         }

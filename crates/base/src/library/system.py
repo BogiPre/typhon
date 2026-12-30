@@ -1,4 +1,3 @@
-# Later: FrameType.f_back FrameType.f_builtins FrameType.f_code FrameType.f_globals FrameType.f_lasti FrameType.f_lineno FrameType.f_locals FrameType.f_trace FrameType.clear
 # Calls of the system for the other modules here, with the right exception for each failure.
 from errno import EAGAIN, EALREADY, ECONNABORTED, ECONNREFUSED, ECONNRESET, EINPROGRESS, ESHUTDOWN, ETIMEDOUT
 from io import TextIOWrapper, _error
@@ -135,7 +134,3 @@ def _record(what: int, first: int, second: int = 0, data: bytes = b"") -> bytes:
         if not _goes_on():
             raise _failure(LastFailure())
     return found
-
-# A call that runs. Only functions for signals get one.
-class FrameType:
-    pass

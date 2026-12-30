@@ -74,6 +74,10 @@ class Buffer(Protocol):
     def __buffer__(self, flags: int, /) -> memoryview: ...
 
 @runtime_checkable
+class _Callable(Protocol):
+    def __call__(self) -> object: ...
+
+@runtime_checkable
 class _Hashable(Protocol):
     def __hash__(self) -> int: ...
 

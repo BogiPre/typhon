@@ -28,12 +28,4 @@ error[E0204]: `List2` needs the type of its `T`
     |
 help: for example, `List2[int]`
 
-error[E0901]: `Pair` from a `type` statement as a value is not supported yet
-   --> tests/errors/variables/names_of_types.py:19:7
-    |
- 19 | print(Pair)
-    |       ^^^^
-    |
-help: `Pair = ...` without `type` can be used as a value too
-
-5 errors in tests/errors/variables/names_of_types.py
+4 errors in tests/errors/variables/names_of_types.py

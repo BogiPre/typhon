@@ -1,0 +1,12 @@
+--- a/tests/typing/functions/functions_passed_on.py
++++ b/tests/typing/functions/functions_passed_on.py
+@@ -6,7 +6,7 @@
+     print(f(3))
+ 
+ 
+-def show(n):
++def show(n: int) -> None:
+     print("show", n)
+ 
+ 
+

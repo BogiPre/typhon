@@ -63,13 +63,15 @@ impl Checker<'_, '_> {
     }
 
     /// The type of an expression that is a class, whatever it was taken for so far.
-    fn class_in(&self, id: ExprId) -> Option<Ty> {
+    pub(crate) fn class_in(&self, id: ExprId) -> Option<Ty> {
         match (self.out.types[id.index()], self.tree[id]) {
             // It can be taken for the function that makes its objects already.
             (ty, Expr::Name(name)) if matches!(ty, Ty::Lambda(_)) || self.out.known.is_function(ty) => {
                 match self.locals.resolve(&self.out.scope, name) {
                     Use::Class(class) => Some(Ty::Type(class)),
-                    Use::Builtin(builtin) if Types::is_type(builtin) => Some(Ty::BuiltIn(builtin)),
+                    Use::Builtin(builtin) if Types::is_type(builtin) || builtin == Builtin::Type => {
+                        Some(Ty::BuiltIn(builtin))
+                    }
                     _ => None,
                 }
             }
@@ -211,14 +213,22 @@ impl Checker<'_, '_> {
         } else if !self.out.known.can_be_held(ty) || self.out.known.anything(ty).is_some() {
             return None;
         }
-        let name = names[is_any as usize];
-        if has_types || self.library_function(name, Source::VALUES).is_none() {
+        let is_form = is_any && self.source.needs_forms();
+        let (name, file) = match is_form {
+            true => {
+                let is_instance = names[0] == "_is_instance";
+                let name = if is_instance { "_is_instance_of_form" } else { "_is_subclass_of_form" };
+                (name, self.source.module("builtins.forms").expect("it is a part of the library"))
+            }
+            false => (names[is_any as usize], Source::VALUES),
+        };
+        if has_types || self.library_function(name, file).is_none() {
             // The library has it once the program is read again.
             self.source.need_any();
             self.report(Diagnostic::unsupported("asking for one of several classes is", self.tree.span(id)));
             return Some(Ty::Bool);
         }
-        self.becomes_library_call_with(id, name, Source::VALUES, args)?;
+        self.becomes_library_call_with(id, name, file, args)?;
         Some(Ty::Bool)
     }
 

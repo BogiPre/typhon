@@ -90,7 +90,9 @@ impl<'a> Parser<'a> {
         });
         self.last_defined = Some(name.sym);
         self.close(id, StmtKind::Class(number));
-        self.after_enum(name)
+        self.after_enum(name)?;
+        self.note_class(name);
+        Ok(())
     }
 
     /// `("Color", "RED GREEN", start=1)`, right after the name of the function.

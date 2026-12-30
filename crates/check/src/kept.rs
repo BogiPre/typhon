@@ -119,7 +119,7 @@ impl Checker<'_, '_> {
             return None;
         }
         let class = self.kept_class(function, item)?;
-        self.out.made.insert(class.into());
+        self.note_made(class.into());
         if !self.out.kept_generators.contains(&(function, class)) {
             self.out.kept_generators.push((function, class));
         }

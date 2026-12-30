@@ -63,7 +63,7 @@ const POSIX: &str = concat!(include_str!("library/posix.py"), include_str!("libr
 const POSIX: &str = concat!(include_str!("library/posix.py"), include_str!("library/posix/linux.py"));
 
 /// What Python brings along and is easiest to say in Python. A program only gets what it uses.
-const LIBRARY: [(&str, &str); 196] = [
+const LIBRARY: &[(&str, &str)] = &[
     ("builtins", include_str!("library/builtins.py")),
     ("io", include_str!("library/io.py")),
     // Nobody can import this one.
@@ -90,6 +90,7 @@ const LIBRARY: [(&str, &str); 196] = [
     ("email.feedparser", include_str!("library/email/feedparser.py")),
     ("email.generator", include_str!("library/email/generator.py")),
     ("email.header", include_str!("library/email/header.py")),
+    ("email.headerregistry", include_str!("library/email/headerregistry.py")),
     ("email.iterators", include_str!("library/email/iterators.py")),
     ("email.message", include_str!("library/email/message.py")),
     ("email.mime", include_str!("library/email/mime.py")),
@@ -112,6 +113,7 @@ const LIBRARY: [(&str, &str); 196] = [
     ("contextlib", include_str!("library/contextlib.py")),
     ("array", include_str!("library/array.py")),
     ("builtins.archives", include_str!("library/archives.py")),
+    ("builtins.hooks", include_str!("library/hooks.py")),
     ("cmd", include_str!("library/cmd.py")),
     ("codecs", include_str!("library/codecs.py")),
     ("compression", include_str!("library/compression.py")),
@@ -125,6 +127,8 @@ const LIBRARY: [(&str, &str); 196] = [
     ("builtins.abstract", include_str!("library/abstract.py")),
     ("builtins.protocols", include_str!("library/protocols.py")),
     ("builtins.typing", include_str!("library/typing.py")),
+    ("builtins.forms", include_str!("library/forms.py")),
+    ("annotationlib", include_str!("library/annotationlib.py")),
     ("configparser", include_str!("library/configparser.py")),
     ("dataclasses", include_str!("library/dataclasses.py")),
     ("bz2", include_str!("library/bz2.py")),
@@ -415,6 +419,12 @@ pub struct Source {
     needs_classes: AtomicBool,
     /// Whether a class of Python gets to a place for a `type`.
     holds_types: AtomicBool,
+    /// Whether a type such as `list[int]` is a value somewhere.
+    needs_forms: AtomicBool,
+    /// Where the names of types start that are values somewhere.
+    named_forms: RwLock<Vec<u32>>,
+    /// The annotations that can't be values. A program stops if it asks for one of them.
+    refused: RwLock<Vec<Span>>,
     kept: RwLock<Vec<Kept>>,
     /// The file with the code that `timeit` runs, if there is any in a text.
     timed_file: Option<usize>,
@@ -465,6 +475,9 @@ impl Clone for Source {
             needs_arguments: AtomicBool::new(self.needs_arguments()),
             needs_classes: AtomicBool::new(self.needs_classes()),
             holds_types: AtomicBool::new(self.holds_types()),
+            needs_forms: AtomicBool::new(self.needs_forms()),
+            named_forms: RwLock::new(self.named_forms()),
+            refused: RwLock::new(self.refused()),
             kept: RwLock::new(self.kept()),
             timed_file: self.timed_file,
             timed: self.timed.clone(),
@@ -533,6 +546,9 @@ impl Source {
             needs_arguments: AtomicBool::default(),
             needs_classes: AtomicBool::default(),
             holds_types: AtomicBool::default(),
+            needs_forms: AtomicBool::default(),
+            named_forms: RwLock::default(),
+            refused: RwLock::default(),
             kept: RwLock::default(),
             timed_file: None,
             timed: vec![],
@@ -775,9 +791,11 @@ impl Source {
     }
 
     /// How much the checker has found out that only helps when the program is read again.
-    pub fn found(&self) -> ([bool; 4], usize) {
-        let needs = [self.needs_any(), self.needs_arguments(), self.needs_classes(), self.holds_types()];
-        (needs, self.kept.read().expect("nobody panics with this").len())
+    pub fn found(&self) -> ([bool; 5], usize) {
+        let needs =
+            [self.needs_any(), self.needs_arguments(), self.needs_classes(), self.holds_types(), self.needs_forms()];
+        let kept = self.kept.read().expect("nobody panics with this").len();
+        (needs, kept + self.named_forms().len() + self.refused().len())
     }
 
     pub fn needs_any(&self) -> bool {
@@ -815,6 +833,43 @@ impl Source {
     pub fn hold_types(&self) {
         self.need_classes();
         self.holds_types.store(true, Ordering::Relaxed);
+    }
+
+    pub fn needs_forms(&self) -> bool {
+        self.needs_forms.load(Ordering::Relaxed)
+    }
+
+    /// The same for the objects that stand for types such as `list[int]`.
+    pub fn need_forms(&self) {
+        self.need_classes();
+        self.need_any();
+        self.needs_forms.store(true, Ordering::Relaxed);
+    }
+
+    pub fn named_forms(&self) -> Vec<u32> {
+        self.named_forms.read().expect("nobody panics with this").clone()
+    }
+
+    /// Notes that the name of a type which starts here has to be a variable too when the program is
+    /// read again.
+    pub fn name_form(&self, at: u32) {
+        self.need_forms();
+        let mut all = self.named_forms.write().expect("nobody panics with this");
+        if !all.contains(&at) {
+            all.push(at);
+        }
+    }
+
+    pub fn refused(&self) -> Vec<Span> {
+        self.refused.read().expect("nobody panics with this").clone()
+    }
+
+    /// Notes that an annotation can't be a value when the program is read again.
+    pub fn refuse(&self, annotation: Span) {
+        let mut all = self.refused.write().expect("nobody panics with this");
+        if !all.contains(&annotation) {
+            all.push(annotation);
+        }
     }
 
     /// The same for all that show an exception, for somebody who looks for types.
@@ -977,6 +1032,17 @@ impl Source {
                 Some(_) => file == Source::BASED,
                 None => false,
             }
+    }
+
+    /// The name that a program writes for a class of the library, if it isn't the one that the
+    /// class has when the program runs.
+    pub fn written_name(file: usize, class: &str) -> &str {
+        match class {
+            "traceback" if Source::is_library(file) => "TracebackType",
+            "frame" if Source::is_library(file) => "FrameType",
+            "mappingproxy" if Source::is_library(file) => "MappingProxyType",
+            _ => class,
+        }
     }
 
     /// Whether a class of the library, or the one that stands for it as a base, is one below `dict`

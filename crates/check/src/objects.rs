@@ -376,8 +376,9 @@ impl<'t> Checker<'t, '_> {
             && self.is_field_of_data(of)
             && !self.source.is_built_in(self.tree.span(id))
         {
+            self.source.need_forms();
             self.report_type_of_field(id, field);
-            return Ty::Str;
+            return Ty::Unknown;
         }
         if let Some(ty) = self.shared(id, object, name) {
             return ty;
@@ -430,8 +431,7 @@ impl<'t> Checker<'t, '_> {
     #[cold]
     fn report_type_of_field(&mut self, id: ExprId, field: Name) {
         let problem = Diagnostic::unsupported("the `type` of a field that is no text is", self.tree.span(id));
-        let problem = problem.also(self.tree.name_span(field), "this field has a type that is no text");
-        self.report(problem.help("`from __future__ import annotations` makes a text of each type"));
+        self.report(problem.also(self.tree.name_span(field), "this field has a type that is no text"));
     }
 
     /// The type of `object.name`, if that is a property or belongs to the class.
@@ -1688,8 +1688,11 @@ impl<'t> Checker<'t, '_> {
             return true;
         }
         let Some(function) = self.current else { return self.flow.has(variable) };
-        // One that the compiler wrote only asks whether an object has a class, which can come later.
-        if !self.lessons.written.has(function) {
+        // One that the compiler wrote only asks whether an object has a class, which can come later,
+        // or the library checks that the class is there.
+        let outer = self.tree.functions[function as usize].inner.and_then(|inner| inner.outer);
+        let is_noted = outer.is_some_and(|outer| self.tree.noted.contains(&outer));
+        if !self.lessons.written.has(function) && !is_noted {
             self.note_read(variable);
         }
         true
