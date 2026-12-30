@@ -35,6 +35,9 @@ Put a file into the folder of its kind and topic, such as `programs/dicts_and_se
 else has to know it. Its first line is a docstring that says what it is about. A test of several files is a folder
 with a `main.py`. Don't name it like a module of Python: `random.py` would hide `random` from its neighbours.
 
+A program that only one kind of system can run says so in its first line, before the docstring: `# Only on Unix:` or
+`# Only on Windows:`, and then the reason. The others skip it.
+
 ## Random programs
 
 These need `cargo build --release` first. A run that finds a difference shows the program and its seed.
