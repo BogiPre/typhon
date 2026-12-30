@@ -74,6 +74,9 @@ Put a file into the folder of its kind and topic, such as `programs/dicts_and_se
 else has to know it. Its first line is a docstring that says what it is about. A test of several files is a folder
 with a `main.py`. Don't name it like a module of Python: `random.py` would hide `random` from its neighbours.
 
+A program that only one kind of system can run says so in its first line, before the docstring: `# Only on Unix:` or
+`# Only on Windows:`, and then the reason. The others skip it.
+
 ## What the tests reach
 
 ```sh

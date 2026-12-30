@@ -2,8 +2,11 @@
 
 use core::ffi::{c_int, c_void};
 
+// Windows has several C libraries. CPython uses this one, and the last digits depend on it.
+#[cfg_attr(windows, link(name = "ucrtbase", kind = "raw-dylib"))]
 unsafe extern "C" {
     fn memchr(all: *const c_void, byte: c_int, size: usize) -> *const c_void;
+    #[cfg(unix)]
     fn memmem(all: *const c_void, size: usize, part: *const c_void, part_size: usize) -> *const c_void;
 
     // None of these accesses memory. LLVM knows some of them, and replaces them with an instruction
@@ -101,7 +104,25 @@ pub fn find_bytes(all: &[u8], part: &[u8]) -> Option<usize> {
         [byte] => return find_byte(all, byte),
         _ => {}
     }
-    // SAFETY: the pointers and the sizes describe the two.
-    let found = unsafe { memmem(all.as_ptr().cast(), all.len(), part.as_ptr().cast(), part.len()) };
-    (!found.is_null()).then(|| found.addr() - all.as_ptr().addr())
+    #[cfg(unix)]
+    {
+        // SAFETY: the pointers and the sizes describe the two.
+        let found = unsafe { memmem(all.as_ptr().cast(), all.len(), part.as_ptr().cast(), part.len()) };
+        (!found.is_null()).then(|| found.addr() - all.as_ptr().addr())
+    }
+    #[cfg(windows)]
+    {
+        let last = all.len().checked_sub(part.len())?;
+        let mut from = 0;
+        while let Some(next) = find_byte(&all[from..=last], part[0]) {
+            if all[from + next..].starts_with(part) {
+                return Some(from + next);
+            }
+            from += next + 1;
+            if from > last {
+                break;
+            }
+        }
+        None
+    }
 }

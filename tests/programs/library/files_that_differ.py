@@ -59,3 +59,8 @@ for found in (filecmp.dircmp("left", "right"), filecmp.dircmp("left", "right", [
 print(filecmp.DEFAULT_IGNORES, filecmp.BUFSIZE)
 for side in ("left", "right"):
     shutil.rmtree(side)
+for path in (__file__, "left"):
+    try:
+        shutil.rmtree(path)
+    except OSError as error:
+        print(type(error).__name__, error.errno, str(error).replace(repr(path), "PATH"))

@@ -2,8 +2,8 @@
 //! deleted at any time.
 
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 use typhon_base::{Hasher, Source};
 use typhon_native::Program;
 
@@ -69,9 +69,8 @@ impl Cache {
     }
 
     fn write(&self, program: &Program) -> Option<()> {
-        // Only the user can read or change this folder, because the files in it are run.
         let folder = self.file.parent()?;
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(folder).ok()?;
+        create(folder).ok()?;
         if !self.file.exists() {
             make_room(folder);
         }
@@ -80,6 +79,15 @@ impl Cache {
         let new = self.file.with_extension(std::process::id().to_string());
         fs::write(&new, bytes).and_then(|()| fs::rename(&new, &self.file)).ok()
     }
+}
+
+/// Makes a folder that only the user can read or change, because the files in it are run. On Windows,
+/// the folder around it already is like that.
+fn create(folder: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(folder)
 }
 
 fn make_room(folder: &Path) {
@@ -100,14 +108,21 @@ fn make_room(folder: &Path) {
 fn folder() -> Option<PathBuf> {
     let set = |name| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     set("TYPHON_CACHE_DIR")
-        .or_else(|| Some(set("XDG_CACHE_HOME")?.join("typhon")))
+        .or_else(|| Some(set(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_CACHE_HOME" })?.join("typhon")))
         .or_else(|| Some(set("HOME")?.join(".cache/typhon")))
 }
 
 /// Identifies this build of Typhon.
 fn compiler() -> Option<Hasher> {
-    let file = fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let path = std::env::current_exe().ok()?;
+    let file = fs::metadata(&path).ok()?;
     let mut hasher = Hasher::default();
-    [file.size(), file.ino(), file.mtime() as u64, file.mtime_nsec() as u64].into_iter().for_each(|n| hasher.add(n));
+    hasher.add_bytes(path.as_os_str().as_encoded_bytes());
+    hasher.add(file.len());
+    // Some systems don't know when a file was created.
+    for time in [file.modified(), file.created()] {
+        let time = time.ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+        hasher.add(time.map_or(0, |time| time.as_nanos() as u64));
+    }
     Some(hasher)
 }

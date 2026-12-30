@@ -189,7 +189,7 @@ def run(*command: str, program: str) -> subprocess.CompletedProcess[bytes]:
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "program.py"
         path.write_text(program)
-        where = {**os.environ, "TYPHON_CACHE_DIR": "/dev/null"}
+        where = {**os.environ, "TYPHON_CACHE_DIR": os.devnull}
         return subprocess.run(
             [*command, path], cwd=folder, env=where, input=b"a line\n", capture_output=True, timeout=60
         )
