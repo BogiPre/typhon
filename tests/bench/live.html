@@ -16,6 +16,8 @@
   --link: light-dark(#0b5cb8, #6cb0f8);
   --better: light-dark(#006c10, #53c556);
   --worse: light-dark(#b3261e, #ff7b72);
+  --second: light-dark(#f47230, #e76624);
+  --third: light-dark(#00b894, #00a888);
 }
 * { box-sizing: border-box }
 body {
@@ -59,10 +61,12 @@ svg { display: block; width: 100%; height: 132px; margin-top: 8px; touch-action:
 svg text { font-size: 12px; fill: var(--quiet); font-variant-numeric: tabular-nums }
 .grid { stroke: var(--line) }
 .rust { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 6 4 }
-.trend { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
-.apart { fill: var(--accent); opacity: .15 }
-.dot { fill: var(--accent); stroke: var(--page); stroke-width: 2 }
+.trend { fill: none; stroke: var(--color); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
+.apart { fill: var(--color); opacity: .15 }
+.dot { fill: var(--color); stroke: var(--page); stroke-width: 2 }
 .cross { stroke: var(--quiet) }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-left: 44px }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: 4px; background: var(--color) }
 
 details { margin: 0 0 48px }
 summary { width: fit-content; cursor: pointer; color: var(--quiet) }
@@ -93,7 +97,7 @@ footer { margin-top: 48px }
 <header>
   <h1>How fast Typhon is</h1>
   <p>The same programs with Typhon and in Rust, measured after changes of Typhon. Rust is 1, and less is better: at 0.5,
-  Typhon needs half as much.</p>
+  Typhon needs half as much. Compiling counts instructions too.</p>
 </header>
 
 <form role="search">
@@ -120,7 +124,8 @@ footer { margin-top: 48px }
 
 <section aria-label="Programs"><div class="scroll"><table id="programs"></table></div></section>
 
-<footer><p id="computer"></p></footer>
+<footer><p><span id="computer"></span> Careful numbers of a computer that had nothing else to do:
+<a id="careful">docs/performance.md</a></p></footer>
 
 <script type="application/json" id="data">DATA</script>
 <script>
@@ -131,6 +136,10 @@ const find = (selector) => document.querySelector(selector)
 const charts = find(".charts")
 // The five charts, with what each needs to show another commit.
 let drawn = []
+// GitHub has several processors, and cycles of different ones have nothing to do with each other.
+const processor = (entry) => entry.computer.split(", ")[0]
+const processors = [...new Set(entries.map(processor))]
+const color = (name) => `--color: var(${["--accent", "--second", "--third"][processors.indexOf(name)] ?? "--quiet"})`
 const state = { program: null, at: entries.length - 1, sort: "", falls: true }
 
 function make(tag, attributes = {}, ...children) {
@@ -150,7 +159,7 @@ const day = (entry) => new Date(entry.date).toLocaleDateString("en-GB", { day: "
 
 function short(value, measure) {
   const [size, unit] = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""]].find(([size]) => value >= size) ?? [1, ""]
-  return `${(value / size).toPrecision(3)} ${unit}${measure === "ran" ? "" : "B"}`
+  return `${(value / size).toPrecision(3)} ${unit}${["ran", "building"].includes(measure) ? "" : "B"}`
 }
 
 const described = (name) => programs[name].about.split("`").map((part, place) => place % 2 ? make("code", {}, part) : part)
@@ -162,14 +171,15 @@ function chosen() {
     (!kind || programs[name].kind === kind) && `${name} ${programs[name].about.toLowerCase()}`.includes(word))
 }
 
-// What the charts show of a commit: one program, or the geometric mean of many.
+// What the charts show of a commit: one program, or the geometric mean of many. `line` says what belongs together.
 function value(entry, names, measure) {
   const known = names.map((name) => entry.programs[name]?.[measure]).filter(Boolean)
   if (!known.length) return null
   const ratio = Math.exp(known.reduce((sum, [ours, rust]) => sum + Math.log(ours / rust), 0) / known.length)
-  if (names.length > 1) return { ratio, apart: 0 }
+  const line = measure === "cycles" ? processor(entry) : processors[0]
+  if (names.length > 1) return { ratio, line, apart: 0 }
   const [ours, rust, apart] = known[0]
-  return { ratio, apart, ours, rust, moved: entry.changed?.[names[0]]?.[measure] }
+  return { ratio, line, apart, ours, rust, moved: entry.changed?.[names[0]]?.[measure] }
 }
 
 function delta(moved) {
@@ -197,7 +207,8 @@ function chart(points, width) {
   let high = Math.max(...known.map((point) => point.ratio * (1 + point.apart)))
   // Rust is in the picture as long as it doesn't make the line flat.
   if (low < 3 && high > 1 / 3) [low, high] = [Math.min(low, 1), Math.max(high, 1)]
-  const room = Math.max((high - low) * 0.1, high * 0.01)
+  // A line that hardly moves has to look like that.
+  const room = Math.max((high - low) * 0.1, high * 0.05)
   ;[low, high] = [low - room, high + room]
   const x = (place) => left + (width - left - right) * (points.length > 1 ? place / (points.length - 1) : 0.5)
   const y = (ratio) => top + (height - top - bottom) * (high - ratio) / (high - low)
@@ -209,12 +220,16 @@ function chart(points, width) {
   svg.append(make("text", { x: left, y: height - 4 }, day(entries[0]).replace(/ \d+$/, "")),
     make("text", { x: width - right, y: height - 4, "text-anchor": "end" }, entries.length > 1 ? day(entries.at(-1)).replace(/ \d+$/, "") : ""))
   const path = (list) => list.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join("L")
-  const over = known.map((point) => [x(point.place), y(point.ratio * (1 + point.apart))])
-  const under = known.map((point) => [x(point.place), y(point.ratio * (1 - point.apart))])
-  svg.append(make("path", { class: "apart", d: `M${path([...over, ...under.reverse()])}Z` }),
-    make("path", { class: "trend", d: `M${path(known.map((point) => [x(point.place), y(point.ratio)]))}` }))
+  for (const line of processors) {
+    const part = known.filter((point) => point.line === line)
+    if (!part.length) continue
+    const over = part.map((point) => [x(point.place), y(point.ratio * (1 + point.apart))])
+    const under = part.map((point) => [x(point.place), y(point.ratio * (1 - point.apart))])
+    svg.append(make("path", { class: "apart", style: color(line), d: `M${path([...over, ...under.reverse()])}Z` }),
+      make("path", { class: "trend", style: color(line), d: `M${path(part.map((point) => [x(point.place), y(point.ratio)]))}` }))
+  }
   for (const point of known.filter((point) => point.moved !== undefined)) {
-    svg.append(make("circle", { class: "dot", cx: x(point.place), cy: y(point.ratio), r: 4 }))
+    svg.append(make("circle", { class: "dot", style: color(point.line), cx: x(point.place), cy: y(point.ratio), r: 4 }))
   }
   const cross = make("line", { class: "cross", y1: top, y2: height - bottom })
   const dot = make("circle", { class: "dot", r: 5 })
@@ -230,6 +245,7 @@ function chart(points, width) {
     for (const end of ["x1", "x2"]) cross.setAttribute(end, x(place))
     dot.setAttribute("cx", x(place))
     dot.setAttribute("cy", points[place] ? y(points[place].ratio) : -10)
+    dot.setAttribute("style", color(points[place]?.line))
   }
   return { svg, mark }
 }
@@ -249,6 +265,7 @@ function commitLink(entry) {
 function showCommit() {
   const entry = entries[state.at]
   find("#commit").replaceChildren(commitLink(entry), `, ${day(entry)}`)
+  find("#computer").textContent = `This commit was measured on ${entry.computer} with ${entry.tools}.`
   find("#earlier").disabled = state.at === 0
   find("#later").disabled = state.at === entries.length - 1
   for (const { measure, title, points, caption, mark } of drawn) {
@@ -280,11 +297,14 @@ function showHistory() {
     const { svg, mark } = chart(each.points, width)
     each.mark = mark
     each.caption.after(svg)
+    if (each.measure === "cycles" && processors.length > 1) {
+      svg.after(make("small", { class: "legend" }, ...processors.map((name) => make("span", { style: color(name) }, name))))
+    }
   }
   showCommit()
 
   const header = make("tr", {}, make("th", { scope: "col" }, "Commit"), ...drawn.map(({ title }) => make("th", { scope: "col" }, title)))
-  const rows = entries.map((entry, place) => make("tr", {}, make("th", { scope: "row" }, commitLink(entry), make("small", {}, day(entry))),
+  const rows = entries.map((entry, place) => make("tr", {}, make("th", { scope: "row" }, commitLink(entry), make("small", {}, `${day(entry)}, ${processor(entry)}`)),
     ...drawn.map(({ points }) => make("td", {}, points[place] ? digits(points[place].ratio) : "–", delta(points[place]?.moved)))))
   find("#commits").replaceChildren(make("thead", {}, header), make("tbody", {}, ...rows.reverse()))
 }
@@ -346,8 +366,7 @@ new ResizeObserver(([{ contentRect }]) => {
   if (contentRect.width !== known) showHistory()
   known = contentRect.width
 }).observe(charts)
-find("#computer").append(`Measured on ${entries.at(-1).computer}. How it is measured, and careful numbers of a computer that had nothing else to do: `,
-  make("a", { href: `${home}/blob/main/docs/performance.md` }, "docs/performance.md"), ".")
+find("#careful").href = `${home}/blob/main/docs/performance.md`
 show()
 </script>
 </html>

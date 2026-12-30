@@ -17,15 +17,15 @@ CASES = [Case("fib", "small"), Case("orders", "large")]
 
 def values(ran: float = 1000, cycles: float = 1.5, apart: float = 0.01) -> dict[str, live.Value]:
     known: dict[str, live.Value] = {"ran": [ran, 2000, 0], "cycles": [cycles, 1, apart], "memory": [2e6, 1e6, 0]}
-    return known | {"size": [34000, 340000, 0], "building": [0.25, 1, 0.02]}
+    return known | {"size": [34000, 340000, 0], "building": [25e7, 1e9, 0]}
 
 
 def entry(commit: str = "12345678", **programs: dict[str, live.Value]) -> live.Entry:
     means = {folder: dict.fromkeys(live.MEASURES, 1.25) for folder in ("small", "large")}
     programs = {"fib": values(), "orders": values()} | programs
     return {
-        "commit": commit, "date": "2026-12-03", "computer": "Neoverse-N2", "tools": "Rust 1.101.0", "mean": means,
-        "programs": programs,
+        "commit": commit, "date": "2026-12-03", "computer": "Neoverse-N2, 15 GB, Ubuntu 26.04", "tools": "Rust 1.101.0",
+        "mean": means, "programs": programs,
     }  # fmt: skip
 
 
@@ -42,6 +42,9 @@ class Measuring(unittest.TestCase):
     def test_counted_numbers_are_those_in_the_middle(self) -> None:
         pairs = [({"ran": ours}, {"ran": rust}) for ours, rust in [(100, 50), (104, 70), (96, 60)]]
         self.assertEqual(live.counted(pairs, "ran"), [100, 60, 0.04])
+
+    def test_one_unlucky_run_does_not_count(self) -> None:
+        self.assertEqual(live.apart([100, 100, 100, 100, 180]), 0)
 
     def test_cycles_only_count_against_the_neighbour(self) -> None:
         # The computer gets slower and slower, for both.
@@ -60,12 +63,13 @@ class Comparing(unittest.TestCase):
         return live.moves({"fib": before}, {"fib": now}).get("fib", {})
 
     def test_a_change_is_larger_than_what_runs_differ(self) -> None:
-        self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.6)), {"cycles": 0.0667})
-        self.assertEqual(self.moves(values(cycles=1.5, apart=0.04), values(cycles=1.6, apart=0.04)), {})
+        self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.8)), {"cycles": 0.2})
+        self.assertEqual(self.moves(values(cycles=1.5, apart=0.12), values(cycles=1.8, apart=0.12)), {})
 
     def test_a_tiny_change_is_none(self) -> None:
         self.assertEqual(self.moves(values(ran=1000), values(ran=1009)), {})
         self.assertEqual(self.moves(values(ran=1000), values(ran=900)), {"ran": -0.1})
+        self.assertEqual(self.moves(values(cycles=1.5), values(cycles=1.6)), {})
 
     def test_a_new_program_has_no_change(self) -> None:
         self.assertEqual(live.moves({}, {"fib": values()}), {})
@@ -96,12 +100,21 @@ class Writing(unittest.TestCase):
             self.assertIn("No program changed", live.write(results, entry("abcdef01"), CASES))
             self.assertFalse((results / "comment.md").exists())
 
-    def test_another_computer_is_said_and_makes_no_comment(self) -> None:
+    def test_other_tools_are_said_and_make_no_comment(self) -> None:
         with folder() as results:
             live.write(results, entry(), CASES)
             text = live.write(results, entry("abcdef01", fib=values(ran=900)) | {"tools": "Rust 1.102.0"}, CASES)
-            self.assertIn("Neoverse-N2 with Rust 1.101.0 measured the time before", text)
+            self.assertIn("The time before, it was 15 GB, Ubuntu 26.04 with Rust 1.101.0.", text)
             self.assertFalse((results / "comment.md").exists())
+
+    def test_cycles_of_another_processor_are_not_compared(self) -> None:
+        with folder() as results:
+            live.write(results, entry(), CASES)
+            now = entry("abcdef01", fib=values(ran=900, cycles=3))
+            text = live.write(results, now | {"computer": "Neoverse-V3, 15 GB, Ubuntu 26.04"}, CASES)
+            self.assertIn("a Neoverse-N2 then and is a Neoverse-V3 now", text)
+            self.assertIn("| `fib` | Instructions |", (results / "comment.md").read_text())
+            self.assertNotIn("| `fib` | Cycles |", text)
 
     def test_several_commits_together_are_said(self) -> None:
         with folder(later=3) as results:

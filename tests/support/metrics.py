@@ -5,7 +5,7 @@
 Two pictures go into this folder, each for a light and a dark page: `progress` says how much of Python works, and
 `quality` how good Typhon is and how that has changed. `metrics.json` has the numbers, the newest last, and
 `README.md` says them as text, which is also printed. If the folder has a `metrics.json`, its numbers are the ones
-before. `--coverage` is a file with what `coverage.py --json` has printed, and the cycles are from the `speed.json`
+before. `--coverage` is a file with what `coverage.py --json` has printed, and the instructions are from the `speed.json`
 that `tests/speed.py --live` leaves in the folder. Without them, there are no such numbers.
 
 A shared computer can't tell how long something takes, so the time to start is from `docs/performance.md`.
@@ -26,7 +26,7 @@ import count
 ROOT = count.ROOT
 PAGE = ROOT / "docs" / "performance.md"
 
-type Entry = dict[str, Any]  # `commit`, `date`, `computer`, `progress` with what works and all, and `quality`
+type Entry = dict[str, Any]  # `commit`, `date`, `progress` with what works and all, and `quality`
 type Row = tuple[str, str, float | None]  # a name, a number as text, and what to compare
 
 QUALITY = {
@@ -34,7 +34,7 @@ QUALITY = {
     "programs": ("Tests that match CPython", "{:,}"),
     "unsafe": ("Blocks of `unsafe` code", "{:,}"),
     "largest": ("Largest file", "{:,} lines"),
-    "cycles": ("Processor cycles, Rust is 1", "{:.2f}"),
+    "ran": ("Instructions on ARM64, Rust is 1", "{:.2f}"),
     "start": ("Compile and run “hello”", "{:.1f} ms"),
     "size": ("A finished “hello”", "{:.1f} KB"),
 }
@@ -85,7 +85,7 @@ def quality(coverage: Path | None, speed: Entry | None) -> dict[str, float | Non
     found["programs"] = sum(tests(ROOT / "tests" / kind) for kind in ("programs", "failures"))
     found["unsafe"] = sum(unsafe(code) for path, code in sources.items() if path.suffix == ".rs")
     found["largest"] = max(len(code.splitlines()) for code in sources.values())
-    found["cycles"] = speed["mean"]["large"]["cycles"] if speed else None
+    found["ran"] = speed["mean"]["large"]["ran"] if speed else None
     found["start"] = float(cell(PAGE.read_text(), "`hello`", "`typhon run`, with compiling").removesuffix(" ms"))
     with tempfile.TemporaryDirectory() as folder:
         hello = Path(folder) / "hello"
@@ -99,10 +99,7 @@ def measured(coverage: Path | None, speed: Entry | None) -> Entry:
     command = ["git", "-C", ROOT, "log", "-1", "--abbrev=8", "--format=%h %cs"]
     commit, day = subprocess.run(command, check=True, capture_output=True, text=True).stdout.split()
     progress = {part.name: [part.works, part.all] for part in count.parts()}
-    computer = speed["computer"].split(",")[0] if speed else ""
-    return {
-        "commit": commit, "date": day, "computer": computer, "progress": progress, "quality": quality(coverage, speed),
-    }  # fmt: skip
+    return {"commit": commit, "date": day, "progress": progress, "quality": quality(coverage, speed)}
 
 
 def shown(key: str, value: float | None) -> str:
@@ -198,7 +195,6 @@ def write(folder: Path, entries: list[Entry]) -> None:
     now = entries[-1]
     day = date.fromisoformat(now["date"])
     when = f"Measured at {now['commit']}, {day.day} {day:%B %Y}"
-    when += f", on {now['computer']}" if now.get("computer") else ""
     for mode, colors in COLORS.items():
         progress = picture("How much of Python works", progress_rows(entries), "Compared with CPython 3.15", colors)
         (folder / f"progress-{mode}.svg").write_text(progress)

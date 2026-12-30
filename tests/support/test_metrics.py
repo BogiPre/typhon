@@ -12,10 +12,9 @@ import metrics
 
 def entry(commit: str = "12345678", **quality: float | None) -> metrics.Entry:
     known: dict[str, Any] = {"coverage": 96.4, "programs": 1298, "unsafe": 283, "largest": 3606}
-    known |= {"cycles": 1.32, "start": 9.7, "size": 34.0}
+    known |= {"ran": 1.77, "start": 9.7, "size": 34.0}
     progress = {"Syntax": [105, 105], "Names in modules": [3466, 5941]}
-    where = {"commit": commit, "date": "2026-12-03", "computer": "Neoverse-N2"}
-    return where | {"progress": progress, "quality": known | quality}
+    return {"commit": commit, "date": "2026-12-03", "progress": progress, "quality": known | quality}
 
 
 def drawn(*entries: metrics.Entry) -> dict[str, str]:
@@ -51,11 +50,11 @@ class Measuring(unittest.TestCase):
 
 class Text(unittest.TestCase):
     def test_what_changed_is_next_to_it(self) -> None:
-        now = entry("abcdef01", coverage=96.5, programs=2500, unsafe=280, cycles=1.3)
+        now = entry("abcdef01", coverage=96.5, programs=2500, unsafe=280, ran=1.7)
         text = metrics.as_text([entry(), now])
         self.assertIn("Typhon at abcdef01, 2026-12-03, compared with 12345678", text)
         self.assertIn("| Names in modules | 3,466 of 5,941 |  |", text)
-        for row in ["96.5 % | +0.1 |", "2,500 | +1,202 |", "280 | -3 |", "1.30 | -0.02 |", "34.0 KB |  |"]:
+        for row in ["96.5 % | +0.1 |", "2,500 | +1,202 |", "280 | -3 |", "1.70 | -0.07 |", "34.0 KB |  |"]:
             self.assertIn(row, text)
 
     def test_what_was_not_measured_has_no_number(self) -> None:
@@ -74,7 +73,7 @@ class Pictures(unittest.TestCase):
             )
             self.assertLessEqual({"Syntax", "100 %", "Names in modules", "3,466 of 5,941", "58 %"}, {*progress})
             self.assertLessEqual({"Blocks of unsafe code", "–", "3,606 lines", "34.0 KB"}, {*quality})
-            self.assertIn("Measured at 12345678, 3 December 2026, on Neoverse-N2", quality)
+            self.assertIn("Measured at 12345678, 3 December 2026", quality)
 
     def test_light_and_dark_differ_only_in_colors(self) -> None:
         files = drawn(entry())
