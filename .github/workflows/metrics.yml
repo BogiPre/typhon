@@ -32,7 +32,7 @@ env:
 
 jobs:
   measure:
-    # The only computer of GitHub that lets a program count its instructions and cycles.
+    # A program can count its instructions and cycles here, unlike on `ubuntu-26.04` and `macos-26`.
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     steps:
