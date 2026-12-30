@@ -504,9 +504,8 @@ pub fn whole(name: &CStr, what: i64) -> Option<String> {
         6 => {
             let (mut total, mut free) = (0u64, 0u64);
             // SAFETY: the path ends with a zero.
-            let mut ask = |path: &Path| unsafe {
-                GetDiskFreeSpaceExW(path.start(), None, Some(&mut total), Some(&mut free))
-            };
+            let mut ask =
+                |path: &Path| unsafe { GetDiskFreeSpaceExW(path.start(), None, Some(&mut total), Some(&mut free)) };
             let mut result = by_system(ask(&path));
             if result != 0 && last_error() == -NOT_A_FOLDER {
                 // The folder of a file is on the same disk.

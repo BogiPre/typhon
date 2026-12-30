@@ -46,11 +46,8 @@ const SIGNALS: &str = if cfg!(target_os = "macos") {
 
 /// What `os` has only on this kind of system, and the numbers that differ.
 #[cfg(target_os = "macos")]
-const OS: &str = concat!(
-    include_str!("library/os.py"),
-    include_str!("library/os/macos.py"),
-    include_str!("library/os/unix.py")
-);
+const OS: &str =
+    concat!(include_str!("library/os.py"), include_str!("library/os/macos.py"), include_str!("library/os/unix.py"));
 #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
 const OS: &str = concat!(
     include_str!("library/os.py"),
