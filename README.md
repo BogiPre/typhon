@@ -113,6 +113,8 @@ These numbers are geometric means, and they hide the worst cases: `documents` ne
 `sheet` 2.4 times. `typhon check` takes 7 ms for a typical program of these, `typhon build` 105 ms, and `rustc -O`
 186 ms. [All programs, and how they are measured](docs/performance.md)
 
+A merge into `main` measures each program again, and [this page shows its history](https://liteykin.github.io/typhon/).
+
 ## Documentation
 
 - [Installing](docs/install.md)
