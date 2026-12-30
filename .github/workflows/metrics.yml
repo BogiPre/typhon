@@ -105,8 +105,9 @@ jobs:
           test -z "$(find . ! -type f ! -type d)" -a -z "$(find . -size +4M)"
           jq --exit-status 'length <= 50 and all(.[]; (.commit | test("^[0-9a-f]{8,40}$")) and
             all(.quality[]; . == null or type == "number") and all(.progress[][]; type == "number"))' metrics.json
-          jq --exit-status 'length <= 100 and all(.[]; (.commit | test("^[0-9a-f]{8,40}$")) and (.start | type == "number") and
-            all(.programs | keys[]; test("^[a-z_]+$")) and all(.programs[][]; length == 3 and all(.[]; type == "number"))
+          jq --exit-status 'length <= 100 and all(.[]; (.commit | test("^[0-9a-f]{8,40}$")) and
+            (.start | type == "number") and all(.programs | keys[]; test("^[a-z_]+$")) and
+            all(.programs[][]; length == 3 and all(.[]; type == "number"))
             and all(.changed | keys[]; test("^[a-z_]+$")) and all(.changed[][]; type == "number"))' speed.json
           if [ -e comment.md ]; then
             test "$(wc -c < comment.md)" -lt 5000

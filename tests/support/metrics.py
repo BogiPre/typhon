@@ -5,8 +5,8 @@
 Two pictures go into this folder, each for a light and a dark page: `progress` says how much of Python works, and
 `quality` how good Typhon is and how that has changed. `metrics.json` has the numbers, the newest last, and
 `README.md` says them as text, which is also printed. If the folder has a `metrics.json`, its numbers are the ones
-before. `--coverage` is a file with what `coverage.py --json` has printed, and the instructions are from the `speed.json`
-that `tests/speed.py --live` leaves in the folder. Without them, there are no such numbers.
+before. `--coverage` is a file with what `coverage.py --json` has printed, and the instructions are from the
+`speed.json` that `tests/speed.py --live` leaves in the folder. Without them, there are no such numbers.
 """
 
 import argparse

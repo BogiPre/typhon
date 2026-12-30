@@ -39,7 +39,9 @@ KEPT = 100
 type Value = list[float]  # Typhon's number, Rust's, and how far apart the runs are, as a part of the number
 type Values = dict[str, dict[str, Value]]  # for each program and each measure
 type Moves = dict[str, dict[str, float]]  # how much it moved, 0.1 for 10 % more
-type Entry = dict[str, Any]  # one commit: `commit`, `date`, `computer`, `start`, `programs` with values, `mean`, `changed`
+# One commit: `commit`, `date`, `computer`, `tools`, `start`, `programs` with values, `mean`, and what has `changed` since
+# the one before, which can be more than one commit `later`.
+type Entry = dict[str, Any]
 
 
 def in_turns(ours: list[str], rust: list[str], rounds: int) -> list[tuple[Numbers, Numbers]]:
@@ -184,7 +186,8 @@ def compared_with(entries: list[Entry]) -> str:
     if around(before) != around(now):
         text += f"\nTyphon isn't all that changed. The time before, it was {around(before)}.\n"
     if processor(before) != processor(now):
-        text += f"\nThe processor was a {processor(before)} then and is a {processor(now)} now, so cycles aren't compared.\n"
+        both = f"{processor(before)} then and is a {processor(now)} now"
+        text += f"\nThe processor was a {both}, so cycles aren't compared.\n"
     return text
 
 
