@@ -8,7 +8,7 @@ fn both_modes_do_the_same() {
     each(all.into_iter().flat_map(files).collect(), |file| {
         let output = Temporary::of("built", &file.with_extension(""));
         // Tracebacks contain the path as it was given.
-        let file = &std::fs::canonicalize(Path::new(ROOT).join(file)).expect("it exists");
+        let file = &full(file);
         let (quick, best) = (run_typhon("run", file), build_and_run(file, &output.0));
         assert_eq!((&best.out, best.code), (&quick.out, quick.code), "{}\n{}", file.display(), best.err);
         if !file.to_string_lossy().contains("recursion") {

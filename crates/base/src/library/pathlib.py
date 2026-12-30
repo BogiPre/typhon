@@ -4,8 +4,11 @@ import os
 from fnmatch import _fits, _pieces
 from io import BufferedRandom, BufferedReader, BufferedWriter, TextIOWrapper, open
 from os import OsChange, OsNames, _walk
-from os.path import expanduser, isdir, isfile, islink, join, lexists, realpath, samefile, splitroot
+from os.path import _cleaned, _drive_size, _in_one_case, abspath, expanduser, isabs, isdir, isfile, islink, join
+from os.path import lexists, realpath, samefile, sep, splitroot
 from typing import Iterator, Literal, StrPath, final
+
+_IS_WINDOWS = sep == "\\"
 
 class Path:
     def __init__(self, _text: str) -> None:
@@ -17,7 +20,10 @@ class Path:
 
     @classmethod
     def home(cls) -> Path:
-        return Path(expanduser("~"))
+        home = expanduser("~")
+        if home == "~":
+            raise RuntimeError("Could not determine home directory.")
+        return Path(home)
 
     def __str__(self) -> str:
         return self._text
@@ -29,25 +35,28 @@ class Path:
         return self._text.encode()
 
     def __repr__(self) -> str:
-        return f"PosixPath({self._text!r})"
+        return f"{_NAME}({self.as_posix()!r})"
 
     def __hash__(self) -> int:
-        return hash(self._text)
+        return hash(_in_one_case(self._text))
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, Path) and self._text == other._text
+        return isinstance(other, Path) and _in_one_case(self._text) == _in_one_case(other._text)
+
+    def _words(self) -> list[str]:
+        return _in_one_case(self._text).split(sep)
 
     def __lt__(self, other: Path) -> bool:
-        return self._text.split("/") < other._text.split("/")
+        return self._words() < other._words()
 
     def __le__(self, other: Path) -> bool:
-        return self._text.split("/") <= other._text.split("/")
+        return self._words() <= other._words()
 
     def __gt__(self, other: Path) -> bool:
-        return self._text.split("/") > other._text.split("/")
+        return self._words() > other._words()
 
     def __ge__(self, other: Path) -> bool:
-        return self._text.split("/") >= other._text.split("/")
+        return self._words() >= other._words()
 
     def __truediv__(self, key: str | Path) -> Path:
         return Path(self._text, key)
@@ -62,11 +71,11 @@ class Path:
         return Path(*pathsegments)
 
     def _tail(self) -> list[str]:
-        return [part for part in self._text.split("/") if part and part != "."]
+        return [part for part in self._text[_drive_size(self._text):].split(sep) if part and part != "."]
 
     @property
     def drive(self) -> str:
-        return ""
+        return self._text[:_drive_size(self._text)]
 
     @property
     def root(self) -> str:
@@ -74,11 +83,12 @@ class Path:
 
     @property
     def anchor(self) -> str:
-        return self.root
+        return self.drive + self.root
 
     @property
     def parts(self) -> tuple[str, ...]:
-        return tuple([self.root, *self._tail()] if self.root else self._tail())
+        anchor = self.anchor
+        return tuple([anchor, *self._tail()] if anchor else self._tail())
 
     @property
     def parent(self) -> Path:
@@ -91,7 +101,8 @@ class Path:
 
     @property
     def name(self) -> str:
-        return "" if self._text == "." else self._text[self._text.rfind("/") + 1:]
+        start = max(self._text.rfind(sep) + 1, _drive_size(self._text))
+        return "" if self._text == "." else self._text[start:]
 
     @property
     def stem(self) -> str:
@@ -109,11 +120,11 @@ class Path:
         return ["." + part for part in self.name.lstrip(".").split(".")[1:]]
 
     def with_name(self, name: str) -> Path:
-        if not name or "/" in name or name == ".":
+        if not name or sep in name or "/" in name or name == ".":
             raise ValueError(f"Invalid name {name!r}")
         if not self.name:
             raise ValueError(f"{self!r} has an empty name")
-        return Path(self._text[:len(self._text) - len(self.name)] + name)
+        return Path((self._text[:len(self._text) - len(self.name)] or "./") + name)
 
     def with_stem(self, stem: str) -> Path:
         if self.suffix and not stem:
@@ -128,14 +139,15 @@ class Path:
         return self.with_name(self.stem + suffix)
 
     def is_absolute(self) -> bool:
-        return self._text.startswith("/")
+        return isabs(self._text)
 
     def as_posix(self) -> str:
-        return self._text
+        return self._text.replace(sep, "/")
 
     def _is_in(self, other: Path) -> bool:
-        tail = other._tail()
-        return self.root == other.root and self._tail()[:len(tail)] == tail
+        words = [_in_one_case(part) for part in other.parts]
+        is_in = [_in_one_case(part) for part in self.parts[:len(words)]] == words
+        return is_in and (len(words) > 0 or not self.anchor)
 
     def is_relative_to(self, other: StrPath) -> bool:
         return self._is_in(Path(other))
@@ -153,7 +165,7 @@ class Path:
                 raise ValueError(f"{self._text!r} and {base._text!r} have different anchors")
             up.append("..")
             above = above.parent
-        return Path("/".join(up + self._tail()[len(above._tail()):]))
+        return Path("./" + sep.join(up + self._tail()[len(above._tail()):]))
 
     def match(self, path_pattern: StrPath) -> bool:
         pattern = Path(path_pattern)
@@ -161,15 +173,14 @@ class Path:
         wanted = pattern.parts[::-1]
         if not wanted:
             raise ValueError("empty pattern")
-        if len(parts) < len(wanted) or len(parts) > len(wanted) and pattern.root:
+        if len(parts) < len(wanted) or len(parts) > len(wanted) and pattern.anchor:
             return False
-        # Only the root is for the root.
-        return all([part == piece if part == "/" else _fits(part, _pieces(piece)) for part, piece in zip(parts, wanted)])
+        return all([_is_like(part, piece) for part, piece in zip(parts, wanted)])
 
     def full_match(self, pattern: StrPath) -> bool:
-        wanted = _clean(pattern)
-        parts = [] if self._text == "." else self._text.split("/")
-        return _fits_all(parts, 0, [] if wanted == "." else wanted.split("/"), 0)
+        wanted = _cleaned(pattern)
+        parts = [] if self._text == "." else self._text.split(sep)
+        return _fits_all(parts, 0, [] if wanted == "." else wanted.split(sep), 0)
 
     def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
         return os.stat(self._text, follow_symlinks=follow_symlinks)
@@ -193,7 +204,10 @@ class Path:
         return samefile(self._text, other_path)
 
     def absolute(self) -> Path:
-        return self if self.is_absolute() else Path(os.getcwd(), self._text)
+        if self.is_absolute():
+            return self
+        # Each drive has a folder of its own that such a path starts from.
+        return Path(abspath(self.drive) if self.drive else os.getcwd(), self._text)
 
     def resolve(self, strict: bool = False) -> Path:
         return Path(realpath(self._text, strict=strict))
@@ -202,7 +216,13 @@ class Path:
         return Path(os.readlink(self._text))
 
     def expanduser(self) -> Path:
-        return Path(expanduser(self._text)) if self._text.startswith("~") else self
+        if not self._text.startswith("~"):
+            return self
+        first, _, rest = self._text.partition(sep)
+        home = expanduser(first)
+        if home.startswith("~"):
+            raise RuntimeError("Could not determine home directory.")
+        return Path(home + sep + rest)
 
     def open(self, mode: Literal["rb", "br"], buffering: int = -1) -> BufferedReader:
         return open(self._text, mode, buffering)
@@ -246,12 +266,13 @@ class Path:
             yield Path(path), folders, files
 
     def glob(self, pattern: str, *, recurse_symlinks: bool = False) -> Iterator[Path]:
-        if pattern.startswith("/"):
+        drive, root, _ = splitroot(pattern)
+        if drive or root:
             raise NotImplementedError("Non-relative patterns are unsupported")
-        parts = [part for part in pattern.split("/") if part and part != "."]
+        parts = [part for part in pattern.replace("/", sep).split(sep) if part and part != "."]
         if not parts:
             raise ValueError(f"Unacceptable pattern: {pattern!r}")
-        if pattern.endswith("/"):
+        if pattern.endswith(("/", sep)):
             parts.append("")
         start = "" if self._text == "." else join(self._text, "")
         return (Path(path) for path in _found(start, parts, False, recurse_symlinks))
@@ -302,16 +323,22 @@ class Path:
         os.chmod(self._text, mode)
 
     def symlink_to(self, target: StrPath, target_is_directory: bool = False) -> None:
-        os.symlink(target, self._text)
+        os.symlink(target, self._text, target_is_directory)
 
     def hardlink_to(self, target: StrPath) -> None:
         os.link(target, self._text)
 
 def Path(*args: StrPath) -> Path:
-    return PosixPath(_clean(join("", *args)))
+    text = _cleaned(join("", *args))
+    return WindowsPath(text) if _IS_WINDOWS else PosixPath(text)
 
 @final
 class PosixPath(Path): pass
+
+@final
+class WindowsPath(Path): pass
+
+_NAME = "WindowsPath" if _IS_WINDOWS else "PosixPath"
 
 class _Parents:
     def __init__(self, path: Path) -> None:
@@ -319,7 +346,7 @@ class _Parents:
         self._size = len(path._tail())
 
     def __repr__(self) -> str:
-        return "<PosixPath.parents>"
+        return f"<{_NAME}.parents>"
 
     def __len__(self) -> int:
         return self._size
@@ -341,18 +368,37 @@ class _Parents:
             path = path.parent
             yield path
 
-def _clean(path: str) -> str:
-    if path and path[0] != "." and path[-1] != "/" and "//" not in path and "/." not in path:
-        return path
-    _, root, rest = splitroot(path)
-    return root + "/".join([part for part in rest.split("/") if part and part != "."]) or "."
+# On Windows, `re` looks for letters in this case.
+def _in_small(letter: str) -> str:
+    large = letter.upper()
+    return (large if len(large) == 1 else letter).lower()[0]
+
+# A name and the pieces of a pattern as the system compares them.
+def _name_here(name: str) -> str:
+    return "".join([_in_small(letter) for letter in name]) if _IS_WINDOWS else name
+
+def _pieces_here(pattern: str) -> list[str]:
+    pieces = _pieces(pattern)
+    if _IS_WINDOWS:
+        for place, piece in enumerate(pieces):
+            letters = [chr(code) for at in range(1, len(piece), 2) for code in range(ord(piece[at]), ord(piece[at + 1]) + 1)]
+            pieces[place] = piece[0] + "".join([_in_small(letter) * 2 for letter in letters])
+    return pieces
+
+# Whether one of the `parts` of a path fits such a part of a pattern. The first ones can have a
+# separator in them, which only fits another one.
+def _is_like(part: str, pattern: str) -> bool:
+    names = part.split(sep)
+    wanted = pattern.split(sep)
+    fits = [_fits(_name_here(name), _pieces_here(one)) for name, one in zip(names, wanted)]
+    return len(names) == len(wanted) and all(fits)
 
 # Whether these parts of a path fit those of a pattern, where `**` is any number of them.
 def _fits_all(parts: list[str], at: int, pattern: list[str], place: int) -> bool:
     if place == len(pattern):
         return at == len(parts)
     if pattern[place] != "**":
-        is_it = at < len(parts) and _fits(parts[at], _pieces(pattern[place]))
+        is_it = at < len(parts) and _is_like(parts[at], pattern[place])
         return is_it and _fits_all(parts, at + 1, pattern, place + 1)
     if place == len(pattern) - 1:
         return at < len(parts) or not parts
@@ -376,9 +422,9 @@ def _found(path: str, parts: list[str], is_there: bool, follow: bool) -> Iterato
                 is_folder = _is_folder(entry, inside, follow)
                 if not is_folder and parts:
                     continue
-                is_it = len(pattern) == 1 or _fits_all(inside[start:].split("/"), 0, pattern, 0)
+                is_it = len(pattern) == 1 or _fits_all(inside[start:].split(sep), 0, pattern, 0)
                 if parts:
-                    inside += "/"
+                    inside += sep
                 if is_it:
                     inner.append((inside, parts, True, [], 0))
                 if is_folder:
@@ -398,14 +444,14 @@ def _found(path: str, parts: list[str], is_there: bool, follow: bool) -> Iterato
             if len(pattern) == 1:
                 todo.append((path, rest, is_there, [], 0))
         elif "*" in parts[0] or "?" in parts[0] or "[" in parts[0]:
-            pieces, rest = _pieces(parts[0]), parts[1:]
+            pieces, rest = _pieces_here(parts[0]), parts[1:]
             for entry in _entries(path):
                 inside = path + entry[1:]
-                if _fits(entry[1:], pieces) and (not rest or _is_folder(entry, inside, True)):
-                    inner.append((inside + ("/" if rest else ""), rest, True, [], 0))
+                if _fits(_name_here(entry[1:]), pieces) and (not rest or _is_folder(entry, inside, True)):
+                    inner.append((inside + (sep if rest else ""), rest, True, [], 0))
         else:
             part, rest = parts[0], parts[1:]
-            todo.append((path + part + ("/" if rest else ""), rest, is_there and part in ("", ".."), [], 0))
+            todo.append((path + part + (sep if rest else ""), rest, is_there and part in ("", ".."), [], 0))
         todo += reversed(inner)
 
 # What is in a folder, each with a letter for what it is.

@@ -25,7 +25,31 @@ use std::process::{Command, Stdio};
 use typhon_base::Source;
 
 /// The runtime, compiled by `build.rs`.
+#[cfg(not(windows))]
 const RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.o"));
+#[cfg(windows)]
+const RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.lib"));
+
+/// What the linker has to know: to leave out everything that isn't needed, and where to find the
+/// functions of the system.
+const LINKING: &[&str] = if cfg!(target_os = "macos") {
+    &["-Wl,-dead_strip", "-Wl,-x"]
+} else if cfg!(windows) {
+    // The runtime names all functions of the system that it uses. So neither the libraries nor the
+    // linker of Visual Studio have to be there.
+    &["-nostdlib", "-fuse-ld=lld", "-Wl,/OPT:REF,/OPT:ICF,/ENTRY:main,/SUBSYSTEM:CONSOLE"]
+} else {
+    &["-Wl,--gc-sections", "-s", "-lgcc_s", "-lm"]
+};
+
+/// How to get `clang`.
+const MISSING: &str = if cfg!(target_os = "macos") {
+    "`typhon build` needs `clang`; `xcode-select --install` brings it"
+} else if cfg!(windows) {
+    "`typhon build` needs `clang`; `winget install LLVM.LLVM` brings it"
+} else {
+    "`typhon build` needs `clang`; your system's packages have it"
+};
 
 /// The first version of `clang` that understands the text. Apple numbers its versions differently.
 const OLDEST: u32 = 18;
@@ -42,11 +66,8 @@ pub fn build(program: &typhon_lower::Program, source: &Source, output: &Path) ->
     let runtime = output.with_extension(format!("{}.o", std::process::id()));
     let written = std::fs::write(&runtime, RUNTIME);
     let result = written.map_err(|problem| format!("can't write next to `{}`: {problem}", output.display()));
-    let strip = if cfg!(target_os = "macos") { ["-Wl,-dead_strip", "-Wl,-x"] } else { ["-Wl,--gc-sections", "-s"] };
-    let libraries: &[&str] = if cfg!(target_os = "linux") { &["-lgcc_s", "-lm"] } else { &[] };
-    let (output, object) = (output.as_os_str(), runtime.as_os_str());
-    let args = strip.iter().map(OsStr::new).chain([OsStr::new("-o"), output, object]);
-    let result = result.and_then(|()| clang(&text, args.chain(libraries.iter().map(OsStr::new))));
+    let args = [OsStr::new("-o"), output.as_os_str(), runtime.as_os_str()].into_iter();
+    let result = result.and_then(|()| clang(&text, args.chain(LINKING.iter().map(OsStr::new))));
     let _ = std::fs::remove_file(&runtime);
     result.map(|_| ())
 }
@@ -56,17 +77,25 @@ pub fn assembly(program: &typhon_lower::Program, source: &Source) -> Result<Stri
     clang(&text(program, source), ["-S", "-o", "-"].map(OsStr::new).into_iter())
 }
 
+/// The command for `clang`. On Windows, its installer doesn't add it to the search path.
+fn compiler() -> Command {
+    let installed = std::env::var_os("ProgramFiles").filter(|_| cfg!(windows));
+    let installed = installed.map(|folder| Path::new(&folder).join("LLVM").join("bin").join("clang.exe"));
+    Command::new(installed.filter(|file| file.is_file()).unwrap_or("clang".into()))
+}
+
 fn clang<'a>(text: &str, args: impl Iterator<Item = &'a OsStr>) -> Result<String, String> {
-    let mut clang = Command::new("clang");
+    let mut clang = compiler();
+    if cfg!(windows) {
+        // Some versions of `clang` make programs for other libraries unless they are told.
+        clang.arg(format!("--target={}-pc-windows-msvc", std::env::consts::ARCH));
+    }
     // Python rounds after every operation, so none may be merged into one.
     clang.args(["-O3", "-ffp-contract=off", "-Wno-override-module"]);
     clang.args(["-x", "ir", "-", "-x", "none"]).args(args);
     clang.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = clang.spawn().map_err(|problem| match problem.kind() {
-        ErrorKind::NotFound if cfg!(target_os = "macos") => {
-            "`typhon build` needs `clang`; `xcode-select --install` brings it".to_string()
-        }
-        ErrorKind::NotFound => "`typhon build` needs `clang`; your system's packages have it".to_string(),
+        ErrorKind::NotFound => MISSING.to_string(),
         _ => format!("can't start `clang`: {problem}"),
     })?;
     // If `clang` stops early, its own message is the one that matters.
@@ -75,11 +104,8 @@ fn clang<'a>(text: &str, args: impl Iterator<Item = &'a OsStr>) -> Result<String
     if result.status.success() {
         return Ok(String::from_utf8_lossy(&result.stdout).into_owned());
     }
-    if let Some(problem) = Command::new("clang")
-        .arg("--version")
-        .output()
-        .ok()
-        .and_then(|version| too_old(&String::from_utf8_lossy(&version.stdout)))
+    if let Some(problem) =
+        compiler().arg("--version").output().ok().and_then(|version| too_old(&String::from_utf8_lossy(&version.stdout)))
     {
         return Err(problem);
     }

@@ -6,6 +6,7 @@ from typing import Any, Callable, Iterable, Iterator, Never, Protocol, cast, fin
 def RefuseLater(allowed: bool, text: str) -> None: ...
 def RefuseValue(allowed: bool, text: str) -> None: ...
 def RefuseZero(allowed: bool, text: str) -> None: ...
+def SysPlatform() -> str: ...
 
 @final
 class _ellipsis:
@@ -505,7 +506,7 @@ class _Viewed:
         if was_seen != (self.views > 0) and isinstance(data, bytearray):
             BytesViews(data, by)
 
-_SIZES_IN_VIEWS = {"B": 1, "H": 2, "I": 4, "L": 8, "Q": 8, "N": 8}
+_SIZES_IN_VIEWS = {"B": 1, "H": 2, "I": 4, "L": 4 if SysPlatform() == "win32" else 8, "Q": 8, "N": 8}
 
 class _HasBuffer(Protocol):
     def __buffer__(self, flags: int, /) -> memoryview: ...
@@ -1306,6 +1307,22 @@ def _sum_complex(items: Iterable[complex], start: complex) -> complex:
     if lost_imag != 0.0 and lost_imag - lost_imag == 0.0:
         imag += lost_imag
     return complex(real, imag)
+
+# After a start that isn't a number of C, CPython never looks at what rounding loses.
+def _sum_complex(items: Iterable[complex], start: bool) -> complex:
+    total = complex(start)
+    for item in items:
+        total += item
+    return total
+
+# On Windows such a number has only 32 bits.
+def _sum_complex(items: Iterable[complex], start: int) -> complex:
+    if SysPlatform() != "win32" or -(2 ** 31) <= start < 2 ** 31:
+        return _sum_complex(items, float(start))
+    total = complex(start)
+    for item in items:
+        total += item
+    return total
 
 def _sum_complex(items: Iterable[complex], start: float = 0.0) -> complex:
     all = list(items)

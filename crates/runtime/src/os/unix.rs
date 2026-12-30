@@ -4,44 +4,46 @@
 //! dependency. Most of them are safe for all arguments, because the types say what the system
 //! expects. The others are called with slices here, so that a size is never wrong.
 
-use crate::room::Room;
-use alloc::{string::String, vec, vec::Vec};
+use super::{Access, signals, write_all};
+use alloc::{format, string::String, vec, vec::Vec};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_ulong, c_void};
 use core::marker::PhantomData;
-use core::ptr::NonNull;
+use core::mem::MaybeUninit;
+use core::ptr::{self, NonNull};
 
 pub mod direct;
 pub mod events;
+pub mod faults;
+pub mod frames;
 pub mod languages;
 pub mod logs;
+pub mod numbered;
 pub mod processes;
 pub mod records;
-pub mod signals;
 pub mod sockets;
+pub mod stacks;
+pub mod triggers;
 
-pub const PROT_NONE: c_int = 0;
-pub const PROT_READ: c_int = 1;
-pub const PROT_WRITE: c_int = 2;
-pub const PROT_EXEC: c_int = 4;
-pub const MAP_PRIVATE: c_int = 0x02;
+/// The name of the system in Python.
+pub const NAME: &str = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
 
-pub const SIGILL: c_int = 4;
-pub const SIGTRAP: c_int = 5;
-pub const SIGFPE: c_int = 8;
-pub const SIGSEGV: c_int = 11;
+/// What ends a line of a text file.
+pub const LINE_END: &str = "\n";
+
+/// How much free stack a function must have before it calls a routine.
+pub const STACK_RESERVE: usize = 32 << 10;
+
+/// Faults have a stack of their own.
+pub const FAULTS_NEED_STACK: bool = false;
 
 #[cfg(target_os = "macos")]
 mod system {
     use super::*;
 
-    pub const MAP_ANONYMOUS: c_int = 0x1000;
-    pub const MAP_NORESERVE: c_int = 0x40;
-    pub const SIGBUS: c_int = 10;
-    pub const SA_ONSTACK: c_int = 0x1;
-    pub const SA_SIGINFO: c_int = 0x40;
-    /// The offset of the address of the fault in the details of a signal.
-    pub const FAULT_ADDRESS: usize = 24;
+    /// The flags for new memory that is private to the program, comes from no file, and only takes
+    /// up space where it is touched.
+    pub const NEW_MEMORY: c_int = 0x2 | 0x1000 | 0x40;
 
     pub const APPEND: c_int = 0x8;
     pub const CREATE: c_int = 0x200;
@@ -59,7 +61,7 @@ mod system {
     /// The number for paths that are relative to the current folder.
     pub const HERE: c_int = -2;
     /// The offset of the name in an entry of a folder.
-    pub const NAME: usize = 21;
+    pub const ENTRY_NAME: usize = 21;
     pub const TERMINAL_SIZE: c_ulong = 0x4008_7468;
 
     /// Texts that the system keeps for the program, with a null pointer after the last one.
@@ -93,45 +95,14 @@ mod system {
         }
         _NSGetEnviron().all()
     }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub struct Action {
-        pub handler: usize,
-        pub mask: u32,
-        pub flags: c_int,
-    }
-
-    #[repr(C)]
-    pub struct SignalStack {
-        pub base: *mut c_void,
-        pub size: usize,
-        pub flags: c_int,
-    }
-
-    impl Action {
-        pub fn new(handler: usize) -> Action {
-            Action { handler, mask: 0, flags: SA_ONSTACK | SA_SIGINFO }
-        }
-    }
-
-    impl SignalStack {
-        pub fn new(base: *mut u8, size: usize) -> SignalStack {
-            SignalStack { base: base.cast(), size, flags: 0 }
-        }
-    }
 }
 
 #[cfg(target_os = "linux")]
 mod system {
     use super::*;
+    use crate::os::{open_file, read_more};
 
-    pub const MAP_ANONYMOUS: c_int = 0x20;
-    pub const MAP_NORESERVE: c_int = 0x4000;
-    pub const SIGBUS: c_int = 7;
-    pub const SA_ONSTACK: c_int = 0x0800_0000;
-    pub const SA_SIGINFO: c_int = 0x4;
-    pub const FAULT_ADDRESS: usize = 16;
+    pub const NEW_MEMORY: c_int = 0x2 | 0x20 | 0x4000;
 
     pub const APPEND: c_int = 0o2000;
     pub const CREATE: c_int = 0o100;
@@ -147,7 +118,7 @@ mod system {
     pub const NUMBERS: [(usize, usize); 7] = [(TYPE, 4), (8, 8), (0, 8), LINKS, (USER, 4), (USER + 4, 4), (48, 8)];
     pub const TIMES: [usize; 3] = [72, 88, 104];
     pub const HERE: c_int = -100;
-    pub const NAME: usize = 19;
+    pub const ENTRY_NAME: usize = 19;
     pub const TERMINAL_SIZE: c_ulong = 0x5413;
 
     /// The name and the arguments that the program was started with.
@@ -170,34 +141,6 @@ mod system {
         texts.pop();
         texts
     }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub struct Action {
-        pub handler: usize,
-        pub mask: [u64; 16],
-        pub flags: c_int,
-        pub restorer: usize,
-    }
-
-    #[repr(C)]
-    pub struct SignalStack {
-        pub base: *mut c_void,
-        pub flags: c_int,
-        pub size: usize,
-    }
-
-    impl Action {
-        pub fn new(handler: usize) -> Action {
-            Action { handler, mask: [0; 16], flags: SA_ONSTACK | SA_SIGINFO, restorer: 0 }
-        }
-    }
-
-    impl SignalStack {
-        pub fn new(base: *mut u8, size: usize) -> SignalStack {
-            SignalStack { base: base.cast(), flags: 0, size }
-        }
-    }
 }
 
 pub use system::*;
@@ -209,15 +152,23 @@ pub const FROM_START: c_int = 0;
 pub const FROM_HERE: c_int = 1;
 pub const FROM_END: c_int = 2;
 
+/// What Python says about a path with a zero.
+pub const HAS_ZERO: &str = "embedded null byte";
+
 // Error numbers for files.
 pub const NOT_ALLOWED: c_int = 1;
 pub const NOT_FOUND: c_int = 2;
 pub const BAD_FILE: c_int = 9;
+/// What Python says if it should open a number without a file.
+pub const NO_FILE: c_int = BAD_FILE;
 pub const FORBIDDEN: c_int = 13;
 pub const EXISTS: c_int = 17;
 pub const NO_FOLDER: c_int = 20;
 pub const IS_FOLDER: c_int = 21;
 pub const BROKEN_PIPE: c_int = 32;
+pub const INTERRUPTED: c_int = 4;
+/// Something would have to wait.
+pub const BUSY: c_int = if cfg!(target_os = "macos") { 35 } else { 11 };
 
 /// A text that ends with a zero, as the system expects it.
 #[derive(Clone, Copy)]
@@ -268,15 +219,15 @@ enum Handle {}
 // These types say more than those of the standard library, which the tests also contain.
 #[allow(suspicious_runtime_symbol_definitions)]
 unsafe extern "C" {
-    pub fn mmap(at: *mut c_void, size: usize, allow: c_int, flags: c_int, file: c_int, offset: i64) -> *mut c_void;
-    pub fn mprotect(at: *mut c_void, size: usize, allow: c_int) -> c_int;
-    pub fn munmap(at: *mut c_void, size: usize) -> c_int;
-    pub fn sigaction(signal: c_int, new: *const Action, old: *mut Action) -> c_int;
-    pub fn sigaltstack(new: *const SignalStack, old: *mut SignalStack) -> c_int;
+    fn mmap(at: *mut u8, size: usize, access: c_int, flags: c_int, file: c_int, offset: i64) -> *mut u8;
+    fn mprotect(at: *mut u8, size: usize, access: c_int) -> c_int;
+    fn munmap(at: *mut u8, size: usize) -> c_int;
 
     // A file is only a number here, and the system knows which ones are open.
     pub safe fn close(file: c_int) -> c_int;
     pub safe fn lseek(file: c_int, offset: i64, whence: c_int) -> i64;
+    #[link_name = "ftruncate"]
+    pub safe fn cut(file: c_int, size: i64) -> c_int;
     safe fn isatty(file: c_int) -> c_int;
     fn open(path: Path, flags: c_int, ...) -> c_int;
     fn read(file: c_int, bytes: *mut c_void, size: usize) -> isize;
@@ -293,8 +244,13 @@ unsafe extern "C" {
     pub safe fn lchown(path: Path, user: u32, group: u32) -> c_int;
     pub safe fn mkfifo(path: Path, mode: c_int) -> c_int;
     pub safe fn access(path: Path, mode: c_int) -> c_int;
+    /// Moves a file. Another one with the new name is gone after that, unless the system refuses it.
     pub safe fn rename(from: Path, to: Path) -> c_int;
-    pub safe fn symlink(from: Path, to: Path) -> c_int;
+    /// The same, but the system never refuses it for that reason.
+    #[link_name = "rename"]
+    pub safe fn replace(from: Path, to: Path) -> c_int;
+    #[link_name = "symlink"]
+    safe fn make_link(from: Path, to: Path) -> c_int;
     pub safe fn link(from: Path, to: Path) -> c_int;
     safe fn utimensat(folder: c_int, path: Path, times: Option<&[Moment; 2]>, flags: c_int) -> c_int;
     fn readlink(path: Path, to: *mut u8, size: usize) -> isize;
@@ -334,15 +290,13 @@ unsafe extern "C" {
     safe fn errno() -> &'static Cell<c_int>;
 }
 
-const INTERRUPTED: c_int = 4;
-
 /// The error number of the last system function that failed.
 pub fn last_error() -> c_int {
     errno().get()
 }
 
 /// Fails for a reason that a function returned, as if the system had set it.
-fn fail_with(number: c_int) -> c_int {
+pub fn fail_with(number: c_int) -> c_int {
     errno().set(number);
     -1
 }
@@ -359,6 +313,21 @@ pub fn explain(number: c_int) -> String {
     unsafe { CStr::from_ptr(strerror(number)) }.to_string_lossy().into_owned()
 }
 
+/// The error number of C for that of the system, which is the same here.
+pub fn meaning(number: c_int) -> c_int {
+    number
+}
+
+/// What Python says about an error number.
+pub fn describe(number: c_int) -> String {
+    format!("[Errno {number}] {}", explain(number))
+}
+
+/// The error number in such a message.
+pub fn number_in(message: &str) -> Option<c_int> {
+    message.strip_prefix("[Errno ")?.split_once(']')?.0.parse().ok()
+}
+
 /// A copy of a text of the system, or `None` for a null pointer.
 ///
 /// # Safety
@@ -368,27 +337,8 @@ unsafe fn text_at(at: *const c_char) -> Option<String> {
     (!at.is_null()).then(|| unsafe { CStr::from_ptr(at) }.to_string_lossy().into_owned())
 }
 
-/// Whether a signal interrupted the last system function.
-fn was_interrupted() -> bool {
-    last_error() == INTERRUPTED
-}
-
-/// Repeats a system function until no signal interrupts it.
-pub fn again(mut call: impl FnMut() -> isize) -> isize {
-    loop {
-        let result = call();
-        if result >= 0 || !was_interrupted() {
-            return result;
-        }
-    }
-}
-
-/// Opens a file. Returns its number, or a negative one after a failure.
-pub fn open_file(path: &CStr, flags: c_int, mode: c_int) -> c_int {
-    again(|| open_once(path, flags, mode)) as c_int
-}
-
-/// The same, unless a signal interrupts it.
+/// Opens a file, unless a signal interrupts it. Returns its number, or a negative one after a
+/// failure.
 pub fn open_once(path: &CStr, flags: c_int, mode: c_int) -> isize {
     // SAFETY: only a mode can come after the flags.
     unsafe { open(path.into(), flags, mode) as isize }
@@ -398,58 +348,26 @@ pub fn is_terminal(file: c_int) -> bool {
     isatty(file) == 1
 }
 
-/// Reads once. Returns the number of bytes, or a negative one after a failure.
-pub fn read_to(file: c_int, room: &mut Room) -> isize {
-    let free = room.free();
-    // SAFETY: the pointer and the size describe what is free, and `count` bytes of it are written.
-    unsafe {
-        let count = again(|| read(file, free.as_mut_ptr().cast(), free.len()));
-        room.note(count.max(0) as usize);
-        count
-    }
-}
-
 /// Reads once, unless a signal interrupts it. Returns the number of bytes, or a negative one after
-/// a failure.
-pub fn read_once(file: c_int, to: &mut [u8]) -> isize {
+/// a failure. This many are written to the start of `to`.
+pub fn read_once(file: c_int, to: &mut [MaybeUninit<u8>]) -> isize {
     // SAFETY: the pointer and the size describe the bytes.
     unsafe { read(file, to.as_mut_ptr().cast(), to.len()) }
 }
 
-/// Reads once, and appends to `all`, which gets room for at least `least` more bytes.
-pub fn read_more(file: c_int, all: &mut Vec<u8>, least: usize) -> isize {
-    all.reserve(least);
-    let mut room = Room::new(all.spare_capacity_mut());
-    let count = read_to(file, &mut room);
-    let size = room.filled().len();
-    // SAFETY: the room was the unused part of `all`, and this many bytes of it are written.
-    unsafe { all.set_len(all.len() + size) };
-    count
-}
-
-/// Writes once. Returns the number of bytes, or a negative one after a failure.
-pub fn write_from(file: c_int, bytes: &[u8]) -> isize {
-    again(|| write_once(file, bytes))
-}
-
-/// The same, unless a signal interrupts it.
+/// Writes once, unless a signal interrupts it. Returns the number of bytes, or a negative one after
+/// a failure.
 pub fn write_once(file: c_int, bytes: &[u8]) -> isize {
     // SAFETY: the pointer and the size describe the bytes.
     unsafe { write(file, bytes.as_ptr().cast(), bytes.len()) }
 }
 
-/// Writes everything. Returns whether that worked.
-pub fn write_all(file: c_int, mut bytes: &[u8]) -> bool {
-    while !bytes.is_empty() {
-        let Ok(count) = usize::try_from(write_from(file, bytes)) else { return false };
-        bytes = &bytes[count..];
-    }
-    true
-}
+/// Makes sure that a file has the bytes that the program writes, which is always so here.
+pub fn use_bytes(_: c_int) {}
 
-/// Writes a message to standard error.
-pub fn complain(text: &str) {
-    write_all(2, text.as_bytes());
+/// Writes text, whose lines end with `\n`. Returns whether that worked.
+pub fn write_text(file: c_int, text: &[u8]) -> bool {
+    write_all(file, text)
 }
 
 /// The number of lines and columns of a terminal, or `None` if the file isn't one.
@@ -472,6 +390,21 @@ pub fn folder_here() -> Option<String> {
     let found = unsafe { getcwd(path.as_mut_ptr(), path.len()) };
     let path = if found.is_null() { None } else { CStr::from_bytes_until_nul(&path).ok() };
     path.map(|path| path.to_string_lossy().into_owned())
+}
+
+/// How the texts of objects show where they are.
+pub fn shown_address(address: usize) -> String {
+    format!("{address:#x}")
+}
+
+/// Makes a symbolic link. Here nobody has to know whether it leads to a folder.
+pub fn symlink(target: Path, link: Path, _: bool) -> c_int {
+    make_link(target, link)
+}
+
+/// Whether a path is a junction, which only Windows has.
+pub fn is_junction(_: &CStr) -> bool {
+    false
 }
 
 /// The target of a symbolic link.
@@ -536,7 +469,7 @@ impl Iterator for Folder {
             if entry.is_null() {
                 return None;
             }
-            let name = entry.add(NAME);
+            let name = entry.add(ENTRY_NAME);
             Some((*name.sub(1), CStr::from_ptr(name.cast()).to_bytes().to_vec()))
         }
     }
@@ -672,9 +605,41 @@ pub fn has_variable(name: &CStr) -> bool {
 }
 
 /// Ends the program.
-pub fn leave(code: u8) -> ! {
+pub fn leave(code: i32) -> ! {
     // The C library has nothing left to do, because nothing is written with it.
-    _exit(code.into())
+    _exit(code)
+}
+
+fn number_for(access: Access) -> c_int {
+    match access {
+        Access::Nothing => 0,
+        Access::Change => 3,
+        Access::Run => 5,
+    }
+}
+
+/// New memory full of zeros. It only takes up space where it is touched. This is a null pointer if
+/// there is none left.
+pub fn new_memory(size: usize, access: Access) -> *mut u8 {
+    // SAFETY: a new mapping doesn't touch any existing memory.
+    let start = unsafe { mmap(ptr::null_mut(), size, number_for(access), NEW_MEMORY, -1, 0) };
+    if start.addr() == usize::MAX { ptr::null_mut() } else { start }
+}
+
+/// Changes what the program may do with whole pages of such memory. Returns whether that worked.
+///
+/// # Safety
+/// Nothing may use the memory in another way after this.
+pub unsafe fn allow(start: *mut u8, size: usize, access: Access) -> bool {
+    // SAFETY: the caller promises this.
+    unsafe { mprotect(start, size, number_for(access)) == 0 }
+}
+
+/// # Safety
+/// It must be all of what [`new_memory`] returned, and nothing may use it any more.
+pub unsafe fn free_memory(start: *mut u8, size: usize) {
+    // SAFETY: the caller promises this.
+    unsafe { munmap(start, size) };
 }
 
 /// Makes sure that the processor sees newly written code.

@@ -52,9 +52,9 @@ each program. As long as Typhon makes the same text of a program, `clang` doesn'
 request. Every program is still linked, and runs. `main` takes no machine code from other runs and compiles every program,
 because a release relies on its result.
 
-Linux runs all test programs on x86-64, with the oldest `clang` and with the newest one, and on ARM64. GitHub has few
-computers with macOS. So for a pull request, macOS 26 runs a third of the programs and macOS 27 the others. On `main`,
-macOS 26 runs all of them, and macOS 27 two thirds.
+Linux runs all test programs on x86-64, with the oldest `clang` and with the newest one, and on ARM64. Windows runs all
+of them on both processors too. GitHub has few computers with macOS. So for a pull request, macOS 26 runs a third of the
+programs and macOS 27 the others. On `main`, macOS 26 runs all of them, and macOS 27 two thirds.
 
 ## Numbers
 
@@ -73,6 +73,9 @@ python3 tests/support/count.py --missing          # lists the parts of Python th
 Put a file into the folder of its kind and topic, such as `programs/dicts_and_sets/`. It is found there, and nothing
 else has to know it. Its first line is a docstring that says what it is about. A test of several files is a folder
 with a `main.py`. Don't name it like a module of Python: `random.py` would hide `random` from its neighbours.
+
+A program that only one kind of system can run says so in its first line, before the docstring: `# Only on Unix:` or
+`# Only on Windows:`, and then the reason. The others skip it.
 
 ## What the tests reach
 

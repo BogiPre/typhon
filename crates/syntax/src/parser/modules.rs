@@ -8,6 +8,7 @@
 use super::inner::Bound;
 use super::*;
 use std::collections::HashMap;
+use typhon_base::OWN_PATHS;
 
 /// The modules that only mean something to the parser.
 const KNOWN: [&str; 6] = ["abc", "builtins", "enum", "operator", "types", "typing"];
@@ -499,10 +500,19 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Whether Python only has this name of a file, or all of the file, on another system.
+    fn is_of_other_system(&self, file: usize, name: &str) -> bool {
+        Source::is_library(file) && self.source.of_other_system(file).any(|other| other == name)
+    }
+
     #[cold]
     fn not_in(&self, file: usize, name: Name) -> Box<Diagnostic> {
         let (text, module) = (self.tree.name(name), &self.source.files()[file].module);
-        let module = if file == Source::MAIN { MAIN } else { module };
+        let module = match module.as_str() {
+            _ if file == Source::MAIN => MAIN,
+            OWN_PATHS => "os.path",
+            module => module,
+        };
         let span = self.tree.name_span(name);
         let names = &self.files[file];
         if names.progress != Progress::Done {
@@ -514,13 +524,12 @@ impl<'a> Parser<'a> {
         }
         const OF_ALL: [&str; 7] =
             ["__builtins__", "__class__", "__dict__", "__loader__", "__package__", "__path__", "__spec__"];
+        let problem = Diagnostic::new("E0303", format!("the module `{module}` has no `{text}`"), span, "");
+        if self.is_of_other_system(file, text) || self.source.is_elsewhere(file, text) {
+            return Box::new(only_elsewhere(problem));
+        }
         if self.source.is_later(file, text) || OF_ALL.contains(&text) || Detail::in_text(text).is_some() {
             return self.later(&format!("`{module}.{text}` is"), module, name);
-        }
-        let mut problem = Diagnostic::new("E0303", format!("the module `{module}` has no `{text}`"), span, "");
-        if Source::is_library(file) && self.source.of_other_system(file).any(|other| other == text) {
-            problem.notes.push("Python only has it on another system".into());
-            return Box::new(problem);
         }
         // Of the library, only what somebody mentions is here.
         let known = if Source::is_library(file) { library::names(self.source, file) } else { vec![] };
@@ -787,6 +796,13 @@ impl<'a> Parser<'a> {
                 return unsupported("importing what is built in is", span);
             }
             if Source::is_library(file) {
+                if !self.in_library && self.is_of_other_system(file, &path[..end]) {
+                    let title = format!("there is no module `{}`", &path[..end]);
+                    return Err(Box::new(only_elsewhere(Diagnostic::new("E0305", title, span, ""))));
+                }
+                if !self.in_library && self.source.is_later(file, &path[..end]) {
+                    return Err(missing(path, path, span));
+                }
                 self.library_file(file)?;
             } else if let Some(lazy) = self.lazy {
                 let problem = Diagnostic::unsupported("`lazy` for a file of your own is", lazy);
@@ -948,6 +964,12 @@ impl<'a> Parser<'a> {
             _ => Ok(()),
         }
     }
+}
+
+#[cold]
+fn only_elsewhere(mut problem: Diagnostic) -> Diagnostic {
+    problem.notes.push("Python only has it on another system".into());
+    problem
 }
 
 #[cold]

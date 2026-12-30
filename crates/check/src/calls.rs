@@ -1487,12 +1487,6 @@ impl Checker<'_, '_> {
         if let Some(clues) = &mut self.clues {
             clues.shows_numbers |= self.out.known.has_mixed_numbers(ty);
         }
-        if let (Ty::Dict(_), Expr::Name(sym)) = (ty, self.tree[id])
-            && self.is_environment(sym)
-        {
-            let problem = Diagnostic::unsupported("showing `os.environ` as a text is", self.tree.span(id));
-            self.report(problem.help("`dict(os.environ)` makes a dictionary to show"));
-        }
         if let union @ Ty::Union(_) = self.out.known.sure(ty) {
             return self
                 .out
@@ -1533,8 +1527,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// Whether a name is `os.environ`, or a copy of it. That is a dictionary here, but looks
-    /// different in Python.
+    /// Whether a name is `os.environ`, or a copy of it.
     fn is_environment(&self, name: Sym) -> bool {
         let Use::Global(number) = self.out.scope.get(name) else { return false };
         let variables = if self.current.is_some() { &self.out.module } else { &self.variables };

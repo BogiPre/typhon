@@ -64,7 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu 24.04 has the oldest clang that `typhon build` works with, 18. `xcode-27` is macOS 27.
-        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-26.04-arm, macos-26, xcode-27]
+        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-26.04-arm, macos-26, xcode-27, windows-2025, windows-11-arm]
         # Each one takes a third of the test programs.
         part: [1, 2, 3]
         # Only 5 jobs with macOS run at the same time, for all pull requests together. So its versions share the work of
@@ -120,6 +120,13 @@ jobs:
           rustc --edition 2024 -O tests/support/clang.rs -o "$RUNNER_TEMP/clang/clang"
           printf '%s\n' "CLANG=$(command -v clang)" "KEPT=$kept" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/clang" >> "$GITHUB_PATH"
+      # On Windows, Typhon looks for `clang` first where its installer puts it.
+      - if: runner.os == 'Windows'
+        run: |
+          cd "$PROGRAMFILES/LLVM/bin"
+          mv clang.exe real-clang.exe
+          cp "$RUNNER_TEMP/clang/clang" clang.exe
+          echo "CLANG=$PROGRAMFILES/LLVM/bin/real-clang.exe" >> "$GITHUB_ENV"
       - run: cargo test ${{ needs.changes.outputs.crates }} --locked
         env:
           PART: ${{ matrix.part }}/3

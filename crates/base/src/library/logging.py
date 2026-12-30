@@ -63,10 +63,8 @@ class LogRecord:
         self.levelname: str = getLevelName(level)
         self.levelno = level
         self.pathname = pathname
-        self.filename = pathname[pathname.rfind("/") + 1:]
-        self.module = self.filename
-        if "." in self.module[1:]:
-            self.module = self.module[:self.module.rfind(".")]
+        self.filename = os.path.basename(pathname)
+        self.module = os.path.splitext(self.filename)[0]
         self.exc_text: str | None = None
         self.lineno = lineno
         self.funcName: str | None = func
