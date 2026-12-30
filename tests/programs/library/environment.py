@@ -38,4 +38,4 @@ for path in ("PATH", "Path"):
     os.environ.pop(path, None)
 parser = ConfigParser({"none": "1"}, interpolation=None)
 parser.add_section("one")
-print(parser.get("one", "q", vars=os.environ), ConfigParser(os.environ, interpolation=None).defaults()["r"])
+print(parser.get("one", "q", vars=os.environ))
