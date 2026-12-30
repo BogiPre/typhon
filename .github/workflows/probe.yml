@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: probe
+  group: probe-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
