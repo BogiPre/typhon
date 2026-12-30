@@ -273,7 +273,7 @@ impl Checker<'_, '_> {
         let text = self.tree.name(name);
         // Each `_` that nothing reads is a variable of its own.
         let is_same = |sym: Sym| {
-            !self.caught.contains(&sym) && self.tree.symbols.name(sym) == text && (sym == name.sym || text != "_")
+            self.tree.symbols.name(sym) == text && (sym == name.sym || text != "_") && !self.caught.has(sym.0)
         };
         // A default that isn't constant is in a variable with the name of its parameter.
         let is_default = |sym: Sym| self.tree.shared.iter().any(|shared| shared.is_default && shared.target.sym == sym);
@@ -377,9 +377,12 @@ impl Checker<'_, '_> {
     /// If no handler fits, or if the program asks for its last line, the text of any exception can
     /// be printed.
     pub(crate) fn shows_any(&mut self) {
-        for method in self.out.known.implementations(self.tree, Types::EXCEPTION, Sym::STR) {
-            self.note_call(ExprId::new(1), method);
-        }
+        let methods = match self.texts_of_exceptions.take() {
+            Some(methods) => methods,
+            None => self.out.known.implementations(self.tree, Types::EXCEPTION, Sym::STR),
+        };
+        methods.iter().for_each(|&method| self.note_call(ExprId::new(1), method));
+        self.texts_of_exceptions = Some(methods);
     }
 
     /// The arguments of an exception without an `__init__` of its own. All of them end up in

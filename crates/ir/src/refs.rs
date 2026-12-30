@@ -197,13 +197,14 @@ impl<'f> Loans<'f> {
         after.dedup();
         for target in end.targets() {
             // What only the other side needs is released on the way.
-            let stay: Vec<Val> = self.stay(target).collect();
+            let mut stay: Vec<Val> = self.stay(target).collect();
+            stay.sort_unstable();
             let mut gone = Set::default();
             after
                 .iter()
-                .filter(|v| self.is_owned(**v) && !stay.contains(v))
+                .filter(|v| self.is_owned(**v) && stay.binary_search(v).is_err())
                 .for_each(|&v| gone.add_all(&self.lost_with(v)));
-            found.extend(stay.into_iter().filter(|v| self.is_unsafe(*v, &gone)));
+            self.find_unsafe(&stay, &gone, found);
         }
 
         let body: Vec<Val> = f.body(block).filter(|v| self.live[v.0 as usize]).collect();
@@ -252,7 +253,7 @@ impl<'f> Loans<'f> {
             // Taking over a text doesn't change the text itself, so only other loans can become
             // unsafe.
             if !matches!(op, Op::Runtime(Routine::Drop, _) | Op::Unary(Unary::Moved, _)) {
-                found.extend(used.iter().filter(|v| self.is_unsafe(**v, &gone)));
+                self.find_unsafe(&used, &gone, found);
             }
             // Then comes what isn't needed after the operation.
             let dies = |u: &&Val| self.is_owned(**u) && !after.contains(u) && !taken.contains(u);
@@ -266,7 +267,7 @@ impl<'f> Loans<'f> {
                 let picks = |v: &&Val| self.of[v.0 as usize] == Hold::Loan && self.picks(**v, grown);
                 found.extend(after.iter().filter(picks));
             }
-            found.extend(after.iter().filter(|v| self.is_unsafe(**v, &gone)));
+            self.find_unsafe(&after, &gone, found);
             after.retain(|&u| u != v);
             used.into_iter().for_each(|u| {
                 if !after.contains(&u) {
@@ -277,13 +278,20 @@ impl<'f> Loans<'f> {
         let mut gone = Set::default();
         let unused = |p: &Val| self.live[p.0 as usize] && f.ty(*p).is_ref() && self.is_owned(*p) && !after.contains(p);
         f.params(block).filter(unused).for_each(|p| gone.add_all(self.reach(p)));
-        found.extend(after.iter().filter(|v| self.is_unsafe(**v, &gone)));
+        self.find_unsafe(&after, &gone, found);
     }
 
     /// Whether `v` can be `other` itself, because a condition picked it.
     fn picks(&self, v: Val, other: Val) -> bool {
         let Op::Select(_, a, b) = self.f.op(v) else { return false };
         [a, b].into_iter().map(|part| self.f.owner(part)).any(|part| part == other || self.picks(part, other))
+    }
+
+    /// Which of these objects are loans that end when objects with these shapes go away.
+    fn find_unsafe(&self, among: &[Val], gone: &Set, found: &mut Vec<Val>) {
+        if !gone.is_empty() {
+            found.extend(among.iter().filter(|v| self.is_unsafe(**v, gone)));
+        }
     }
 
     fn is_unsafe(&self, v: Val, gone: &Set) -> bool {
