@@ -4,12 +4,12 @@ import json, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from bench.measure import CASES, OUT, RUST, SMALLEST, TYPHON, Case, computer, events, memory, once
+from bench.measure import CASES, OUT, RUST, SMALLEST, TYPHON, Case, computer, memory, once
 
 OUT.mkdir(parents=True, exist_ok=True)
 names = sys.argv[2:]
 cases = [Case(file.stem, folder) for folder in ("large", "small") for file in sorted((CASES / folder).glob("*.py"))]
-found = {"computer": computer(), "events": list(events()), "programs": {}}
+found = {"computer": computer(), "programs": {}}
 print(found, flush=True)
 spent = {"building": 0.0, "running": 0.0, "memory": 0.0}
 for case in cases:

@@ -114,6 +114,8 @@ COUNTERS = {"memory": 30, "ran": 31, "cycles": 32}
 # What Linux calls these numbers in `perf_event_open`, and the number of that call.
 EVENTS = {"cycles": 0, "ran": 1}
 OPEN_EVENT = {"x86_64": 298, "aarch64": 241}
+# A shell that waits until these are ready, and then becomes the program.
+WAITING = ["sh", "-c", 'read -r _; exec "$@"', "sh"]
 
 
 def counters(process: int) -> Numbers:
@@ -124,34 +126,41 @@ def counters(process: int) -> Numbers:
     return {name: float(words[place]) for name, place in COUNTERS.items()}
 
 
-@cache
-def events() -> dict[str, int]:
-    """Counters of Linux for every program that starts from now on, without the work of the system for it. There are
-    none if the processor is hidden, as on most virtual computers, or if `kernel.perf_event_paranoid` is above 2."""
-    # Off for this process, handed on to others, neither the system nor what is below it, and on when a program starts.
+def events(process: int) -> dict[str, int]:
+    """Counters of Linux for the next program that this process becomes, and all that it starts, but without the work of
+    the system. There are none if the processor is hidden, as on most virtual computers, or if
+    `kernel.perf_event_paranoid` is above 2."""
+    # Off until a program starts, also for processes that start later, and neither the system nor what is below it.
     how = 1 | 1 << 1 | 1 << 5 | 1 << 6 | 1 << 12
     opened = {}
     for name, event in EVENTS.items() if platform.machine() in OPEN_EVENT else ():
         wanted = struct.pack("IIQQQQQ", 0, 112, event, 0, 0, 0, how).ljust(112, b"\0")
-        opened[name] = ctypes.CDLL(None).syscall(OPEN_EVENT[platform.machine()], wanted, 0, -1, -1, 0)
-    return opened if all(file >= 0 for file in opened.values()) else {}
+        file = ctypes.CDLL(None).syscall(OPEN_EVENT[platform.machine()], wanted, process, -1, -1, 0)
+        if file >= 0:
+            opened[name] = file
+    return opened
 
 
-def total() -> Numbers:
-    """What Linux has counted so far."""
-    return {name: float(int.from_bytes(os.read(file, 8), sys.byteorder)) for name, file in events().items()}
+def counted(file: int) -> float:
+    count = int.from_bytes(os.read(file, 8), sys.byteorder)
+    os.close(file)
+    return float(count)
 
 
 def once(command: list[str], *, is_cold: bool = False, allowed: tuple[int, ...] = (0,)) -> tuple[str, Numbers]:
     """Runs a program. Returns its output and its numbers. `work` is processor time, also that of programs it starts."""
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile("w+") as out:
         environment = os.environ | ({"TYPHON_CACHE_DIR": folder} if is_cold else {})
-        before = {} if IS_MAC else total()
         begin = time.perf_counter()
         process = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE if len(allowed) > 1 else None,
-            env=environment,
+            command if IS_MAC else [*WAITING, *command], stdin=subprocess.DEVNULL if IS_MAC else subprocess.PIPE,
+            stdout=out, stderr=subprocess.PIPE if len(allowed) > 1 else None, env=environment,
         )
+        files = {} if IS_MAC else events(process.pid)
+        if process.stdin:
+            begin = time.perf_counter()
+            process.stdin.write(b"\n")
+            process.stdin.close()
         if process.stderr:
             process.stderr.read()
         os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
@@ -159,8 +168,7 @@ def once(command: list[str], *, is_cold: bool = False, allowed: tuple[int, ...] 
         if IS_MAC:
             found |= counters(process.pid)
         _, status, usage = os.wait4(process.pid, 0)
-        if not IS_MAC:
-            found |= {name: value - before[name] for name, value in total().items()}
+        found |= {name: counted(file) for name, file in files.items()}
         found["work"] = usage.ru_utime + usage.ru_stime
         process.returncode = os.waitstatus_to_exitcode(status)
         if process.returncode not in allowed:
