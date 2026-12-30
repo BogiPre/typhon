@@ -110,10 +110,41 @@ jobs:
       - name: Unit tests
         if: always()
         run: cargo test --workspace --locked --no-fail-fast --exclude typhon 2>&1 | grep -v "\.\.\. ok$" | tail -n 150
+      - name: Programs
+        if: always()
+        run: |
+          cat > programs.py <<'PY'
+          import difflib, os, subprocess, sys, time
+
+          def answer(*command):
+              start = time.monotonic()
+              try:
+                  done = subprocess.run(command, capture_output=True, timeout=90)
+                  code, out, err = done.returncode, done.stdout, done.stderr
+              except subprocess.TimeoutExpired as error:
+                  code, out, err = "too long", error.stdout or b"", error.stderr or b""
+              lines = [part.decode("utf-8", "replace").replace("\r", "").split("\n") for part in (out, err)]
+              return code, *lines, time.monotonic() - start
+
+          for name in sys.argv[1:]:
+              file = os.path.abspath(f"tests/programs/{name}.py")
+              ours, theirs = answer(r"target\debug\typhon.exe", "run", file), answer(sys.executable, file)
+              print("same" if ours[:2] == theirs[:2] else "DIFFERENT", name, ours[0], theirs[0], *(round(it[3], 1) for it in (ours, theirs)))
+              if ours[:2] != theirs[:2]:
+                  print(*list(difflib.unified_diff(theirs[1], ours[1], "python", "ours", n=1))[:40], *ours[2][-12:], sep="\n")
+              sys.stdout.flush()
+          PY
+          python programs.py library/{files_of_windows,other_programs_of_windows,names_of_windows,shutil_archives,archives_tar,environment} \
+            numbers/sums_with_rounding imports/folders_added/main
       - name: Suite
         if: always()
         run: |
-          cargo test -p typhon --locked --no-fail-fast 2>&1 | grep -v "^note: \|^$" > suite.txt || true
+          cargo test -p typhon --locked --no-run
+          timeout 1200 cargo test -p typhon --locked --no-fail-fast 2>&1 | grep -v "^note: \|^$" > suite.txt &
+          for i in $(seq 1 117); do jobs -r | grep -q . || break; sleep 10; done
+          if jobs -r | grep -q .; then
+            powershell -Command "Get-CimInstance Win32_Process | Where-Object CommandLine -match 'tests|typhon' | Format-List ProcessId, CreationDate, CommandLine"
+          fi
           grep "^test \|tests failed" suite.txt
           python - <<'PY'
           import re
