@@ -1,21 +1,16 @@
-//! Runs `scripts/install.sh` and `typhon update` against releases on a local server.
-//!
-//! The archive of the release comes from `scripts/package.sh`, like that of a real one. Each test
-//! has a server, a home folder, and commands that replace those of the system.
+//! `scripts/install.sh` and `typhon update` on Linux and macOS, where commands can replace those of
+//! the system.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
-/// The root folder of the project.
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const SCRIPT: &str = include_str!("../../../scripts/install.sh");
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use crate::{Place, VERSION, target};
+
+const SCRIPT: &str = include_str!("../../../../scripts/install.sh");
 const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// Stands for an installed Typhon.
@@ -23,32 +18,7 @@ const OLD: &str = "#!/bin/sh\necho typhon 0.0.1\n";
 /// Stands for a Typhon from a release.
 const NEW: &str = concat!("#!/bin/sh\necho typhon ", env!("CARGO_PKG_VERSION"), "\n");
 
-struct Place {
-    folder: PathBuf,
-    address: String,
-    /// The number of files that were requested.
-    asked: Arc<AtomicUsize>,
-}
-
 impl Place {
-    fn new(name: &str) -> Place {
-        let folder = std::env::temp_dir().join(format!("typhon-install-{}-{name}", std::process::id()));
-        for part in ["home", "releases", "commands", "project/docs"] {
-            fs::create_dir_all(folder.join(part)).expect("it can be made");
-        }
-        for file in ["Cargo.lock", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "docs/third-party.md"] {
-            fs::copy(Path::new(ROOT).join(file), folder.join("project").join(file)).expect("it can be copied");
-        }
-        let folder = folder.canonicalize().expect("it exists");
-        let (address, asked) = serve(folder.join("releases"));
-        Place { folder, address, asked }
-    }
-
-    /// Where the script installs the program by default.
-    fn typhon(&self) -> PathBuf {
-        self.folder.join("home/.local/bin/typhon")
-    }
-
     fn keep_old(&self) {
         fs::create_dir_all(self.typhon().parent().expect("it has one")).expect("it can be made");
         write_program(&self.typhon(), OLD);
@@ -78,24 +48,6 @@ impl Place {
         let file = self.folder.join("program");
         write_program(&file, program);
         self.publish_file(version, &file, target)
-    }
-
-    /// The release that is made last counts as the newest.
-    fn publish_file(&self, version: &str, program: &Path, target: &str) -> PathBuf {
-        let folder = self.folder.join("releases/download").join(format!("v{version}"));
-        let project = self.folder.join("project");
-        let manifest = include_str!("../../../Cargo.toml").replacen(VERSION, version, 1);
-        fs::write(project.join("Cargo.toml"), manifest).expect("it can be written");
-        let mut package = Command::new(Path::new(ROOT).join("scripts/package.sh"));
-        let made = package.arg(program).arg(target).arg(&folder).current_dir(project).output().expect("it starts");
-        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-        let mut sum = Command::new("sh");
-        sum.args([
-            "-c",
-            "shasum -a 256 *.tar.gz > SHA256SUMS && mkdir -p ../../latest && cp -R . ../../latest/download",
-        ]);
-        assert!(sum.current_dir(&folder).status().expect("it starts").success());
-        PathBuf::from(String::from_utf8(made.stdout).expect("a path is text").trim_end())
     }
 
     /// Runs a script like `curl … | sh` does. Returns its status and its output.
@@ -135,33 +87,6 @@ impl Place {
     fn refuses(&self, variables: &[(&str, &str)], reason: &str) {
         self.fails(1, reason, || self.run(SCRIPT, variables));
     }
-
-    /// Expects a failure that leaves everything as it was.
-    fn fails(&self, status: i32, reason: &str, run: impl FnOnce() -> (Option<i32>, String)) {
-        let before = (self.files(), fs::read(self.typhon()).ok());
-        let (code, text) = run();
-        assert_eq!(code, Some(status), "{text}");
-        assert!(text.contains("error: ") && text.contains(reason), "{text}");
-        assert!(before == (self.files(), fs::read(self.typhon()).ok()), "{text}");
-    }
-
-    /// All files in the home folder.
-    fn files(&self) -> Vec<PathBuf> {
-        let (mut files, mut folders) = (vec![], vec![self.folder.join("home")]);
-        while let Some(folder) = folders.pop() {
-            for entry in fs::read_dir(folder).expect("it exists") {
-                let path = entry.expect("it is readable").path();
-                if path.is_dir() { folders.push(path) } else { files.push(path) }
-            }
-        }
-        files
-    }
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.folder);
-    }
 }
 
 /// Linux doesn't start a program while a process has it open for writing, and that includes the processes that other
@@ -170,33 +95,6 @@ fn write_program(file: &Path, text: &str) {
     let mut shell = Command::new("sh");
     shell.args(["-c", r#"printf %s "$1" >"$0" && chmod 755 "$0""#]).arg(file).arg(text);
     assert!(shell.status().expect("it starts").success());
-}
-
-/// Serves a folder until the tests end.
-fn serve(folder: PathBuf) -> (String, Arc<AtomicUsize>) {
-    let server = TcpListener::bind("127.0.0.1:0").expect("a port is free");
-    let address = format!("http://{}", server.local_addr().expect("it has one"));
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
-    std::thread::spawn(move || {
-        for mut stream in server.incoming().flatten() {
-            count.fetch_add(1, Ordering::Relaxed);
-            let lines = BufReader::new(&stream).lines().map_while(Result::ok);
-            let request: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
-            let path = request.first().and_then(|line| line.split(' ').nth(1)).unwrap_or("/");
-            let file = fs::read(folder.join(&path[1..]));
-            let status = if file.is_ok() { "200 OK" } else { "404 Not Found" };
-            let body = file.unwrap_or_default();
-            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-            let _ = stream.write_all(&[head.as_bytes(), &body].concat());
-        }
-    });
-    (address, asked)
-}
-
-fn target() -> String {
-    let system = if cfg!(target_os = "macos") { "apple-darwin" } else { "unknown-linux-gnu" };
-    format!("{}-{system}", std::env::consts::ARCH)
 }
 
 #[test]
@@ -285,7 +183,7 @@ fn knows_other_systems() {
     place.command("sysctl", "exit 1");
     let others = [
         ("Darwin", "x86_64", "an Intel processor"),
-        ("MINGW64_NT-10.0", "x86_64", "doesn't run on Windows"),
+        ("MINGW64_NT-10.0", "x86_64", "PowerShell installs Typhon"),
         ("Linux", "riscv64", "doesn't run on Linux with a processor of the kind riscv64"),
     ];
     for (system, processor, reason) in others {

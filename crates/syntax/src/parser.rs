@@ -314,8 +314,6 @@ struct Parser<'a> {
     updated: Vec<u32>,
     /// The type variable that `AnyStr` is: a place in [`Tree::type_vars`].
     any_str: Option<u16>,
-    /// What calls the functions for signals, if the program has any.
-    watcher: Option<Sym>,
     /// The code in texts that they run, by its number in the source, and the name of its function.
     timed: Vec<(usize, Sym)>,
     /// While that code is read.
@@ -559,7 +557,6 @@ impl<'a> Parser<'a> {
             dispatched: vec![],
             updated: vec![],
             any_str: None,
-            watcher: None,
             timed: vec![],
             in_timed: false,
             lazy: None,
@@ -664,6 +661,7 @@ impl<'a> Parser<'a> {
                 bases: vec![],
                 tests: None,
                 at_exit: None,
+                watcher: None,
                 params: vec![],
                 args: vec![],
                 items: vec![],
