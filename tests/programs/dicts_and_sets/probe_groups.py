@@ -1,5 +1,12 @@
 """Lookups and insertions agree after collisions, gaps, resizes and switches to large integers."""
 
+from typing import NamedTuple
+
+
+class Point(NamedTuple):
+    x: int
+    y: int
+
 
 class Token:
     def __init__(self, value: int):
@@ -18,6 +25,10 @@ def integers(limit: int) -> None:
     for i in range(limit):
         numbers[17 + 64 * i] = 3 * i
     print(len(numbers), sum(numbers.get(17 + 64 * i, -1) for i in range(limit + 1)))
+    for i in range(limit * 3):
+        key = (i * 197) % (limit + 1)
+        numbers[key] = numbers.get(key, 0) + 1
+    print(sum(numbers.get(i, 0) for i in range(limit + 1)))
     numbers[2**89] = 1
     numbers[-1] = -1
     print(numbers[2**89], -1 in numbers, numbers.get(17), sum(numbers.values()))
@@ -47,9 +58,22 @@ def words(limit: int) -> None:
     for i, word in enumerate(keys):
         table[word] = i
     print(sum(table[word] for word in keys), len(table), "a" in table)
+    table.clear()
+    print("ab" in table, table.get("ab\0", -1))
+    table.update({"ab\0": 7, "12345678": 8, "123456789": 9})
+    print([table.get(key, -1) for key in ["ab", "ab\0", "12345678", "123456789"]])
+
+
+def pairs(n: int) -> None:
+    table = {Point(i - 2, -i): i for i in range(n)}
+    print(sum(table.get(Point(i - 2, -i), -1) for i in range(n + 2)))
+    for offset in [-1, -2, 2**61, 2**90]:
+        table[Point(offset, 17)] = offset
+    print([table[Point(i, 17)] for i in [-2, -1, 2**61, 2**90]], Point(17, -1) in table)
 
 
 for limit in [0, 1, 6, 32, 513]:
     integers(limit)
     objects(limit)
     words(limit)
+    pairs(limit)

@@ -89,6 +89,7 @@ declare i64 @llvm.ctpop.i64(i64)
 declare double @llvm.roundeven.f64(double)
 declare double @llvm.floor.f64(double)
 declare double @llvm.sqrt.f64(double)
+declare i32 @llvm.cttz.i32(i32, i1 immarg)
 declare i64 @llvm.vector.reduce.or.v2i64(<2 x i64>)
 
 define i32 @main() {
@@ -194,6 +195,10 @@ pub fn text(program: &typhon_lower::Program, source: &Source) -> String {
     for &routine in Routine::ALL {
         let asks = routine.asks() && !program.hooks.is_empty();
         let mut params: String = routine.params().iter().map(|&ty| format!(", {}", name(ty))).collect();
+        // Zeroing the payload never saves the object. Later calls cannot use it to move a private list's items.
+        if routine == Routine::Clean {
+            params += " nocapture";
+        }
         if routine.notes_place() {
             params += ", ptr";
         }

@@ -31,3 +31,10 @@ def collect(n: int) -> int:
 
 
 print(collect(500), collect(1000))
+
+first = Item(3)
+second = Item(5)
+for i in range(50):
+    first.value += second.value
+    second.value = i - 1
+print(first.value, second.value)

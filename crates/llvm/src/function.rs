@@ -1349,6 +1349,18 @@ impl<'t, 'p> Translator<'t, 'p> {
                 let hidden = self.hide(&bits);
                 self.line(format_args!("%v{} = bitcast i64 {hidden} to double", v.0));
             }
+            Routine::ListNew
+                if !self.program.acts_at_ends()
+                    && !self.can_leave(v)
+                    && self.known(list[1]) == Some(0)
+                    && let Some(room) = self.append_count(v) =>
+            {
+                // ListNew counts the reserved items. Expose only the initialized prefix as they are appended.
+                let address = self.runtime(v, Routine::ListNew, &[args[0].clone(), room.to_string()]);
+                let length = self.field(&address, layout::PARTS[Part::Length as usize]);
+                self.line(format_args!("store i64 0, ptr {length}"));
+                self.same(v, &address);
+            }
             Routine::MapFindInt | Routine::MapFindText
                 if !self.can_leave(v) && self.fast_map_find(v, which, list, &args) => {}
             Routine::MapPlaceText if !self.can_leave(v) && self.fast_map_place_text(v, list, &args) => {}

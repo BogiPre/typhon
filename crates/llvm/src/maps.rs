@@ -413,10 +413,19 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
                %szp = getelementptr inbounds i8, ptr %key, i64 {text_size_off}\n\
                %ksz = load i32, ptr %szp, !tbaa !{sizes_note}\n\
                %short = icmp ule i32 %ksz, 8\n\
-               br i1 %short, label %probe_init, label %slow, !prof !1\n\
-             probe_init:\n\
+               br i1 %short, label %mark, label %slow, !prof !1\n\
+             mark:\n\
                %wp = getelementptr inbounds i8, ptr %key, i64 {text_bytes_off}\n\
                %kw = load i64, ptr %wp, !tbaa !{letters_note}\n\
+               %mp = getelementptr inbounds i8, ptr %map, i64 {MAP_MARKS}\n\
+               %marks = load i64, ptr %mp, !tbaa !{marks_note}\n\
+               %mh = mul i64 %kw, {factor_i64}\n\
+               %msh = lshr i64 %mh, 58\n\
+               %mbit = shl i64 1, %msh\n\
+               %hit = and i64 %marks, %mbit\n\
+               %missing = icmp eq i64 %hit, 0\n\
+               br i1 %missing, label %miss, label %probe_init\n\
+             probe_init:\n\
                %seed = load i64, ptr getelementptr (i8, ptr @typhon_context, i64 {CONTEXT_SEED})\n\
                %a = xor i64 %kw, {factor_i64}\n\
                %a128 = zext i64 %a to i128\n\
@@ -667,28 +676,7 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
     }
 
     for &entry_size in &constants.needs_map_find_int.clone() {
-        let mut lanes = String::new();
-        for lane in 0..4 {
-            let next = if lane < 3 { format!("chk{}", lane + 1) } else { String::from("check_zero") };
-            let ep = entry_ptr(entry_size, &format!("%p{lane}"), &format!("%ep{lane}"));
-            let _ = write!(
-                lanes,
-                "chk{lane}:\n\
-                   %x{lane} = xor i32 %s{lane}, %tag\n\
-                   %m{lane} = icmp ult i32 %x{lane}, %size32\n\
-                   br i1 %m{lane}, label %hit{lane}, label %{next}\n\
-                 hit{lane}:\n\
-                   %pm{lane} = and i32 %s{lane}, %mask32\n\
-                   %pm64_{lane} = zext i32 %pm{lane} to i64\n\
-                   %p{lane} = sub i64 %pm64_{lane}, 2\n\
-                 {ep}\
-                   %k{lane} = load i64, ptr %ep{lane}\n\
-                   %eq{lane} = icmp eq i64 %k{lane}, %key\n\
-                   br i1 %eq{lane}, label %found{lane}, label %{next}\n\
-                 found{lane}:\n\
-                   ret i64 %p{lane}\n"
-            );
-        }
+        let lanes = integer_group(entry_ptr(entry_size, "%position", "%candidate_ep"));
         let _ = write!(
             functions,
             "define internal {OWN} i64 @map_find_int_{entry_size}(ptr readonly %map, i64 %key) nounwind memory(read) willreturn #0 {{\n\
@@ -744,23 +732,7 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
              loop:\n\
                %at = phi i64 [ %at0, %probe ], [ %nat, %next_group ]\n\
                %gp0 = getelementptr inbounds i32, ptr %table, i64 %at\n\
-               %s0 = load i32, ptr %gp0\n\
-               %gp1 = getelementptr inbounds i32, ptr %gp0, i64 1\n\
-               %s1 = load i32, ptr %gp1\n\
-               %gp2 = getelementptr inbounds i32, ptr %gp0, i64 2\n\
-               %s2 = load i32, ptr %gp2\n\
-               %gp3 = getelementptr inbounds i32, ptr %gp0, i64 3\n\
-               %s3 = load i32, ptr %gp3\n\
-               br label %chk0\n\
              {lanes}\
-             check_zero:\n\
-               %z0 = icmp eq i32 %s0, 0\n\
-               %z1 = icmp eq i32 %s1, 0\n\
-               %z2 = icmp eq i32 %s2, 0\n\
-               %z3 = icmp eq i32 %s3, 0\n\
-               %z01 = or i1 %z0, %z1\n\
-               %z23 = or i1 %z2, %z3\n\
-               %zany = or i1 %z01, %z23\n\
                br i1 %zany, label %miss, label %next_group\n\
              next_group:\n\
                %a4 = add i64 %at, 4\n\
@@ -776,28 +748,7 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
     }
 
     for &entry_size in &constants.needs_map_place_int.clone() {
-        let mut lanes = String::new();
-        for lane in 0..4 {
-            let next = if lane < 3 { format!("chk{}", lane + 1) } else { String::from("check_zero") };
-            let ep = entry_ptr(entry_size, &format!("%p{lane}"), &format!("%ep{lane}"));
-            let _ = write!(
-                lanes,
-                "chk{lane}:\n\
-                   %x{lane} = xor i32 %s{lane}, %tag\n\
-                   %m{lane} = icmp ult i32 %x{lane}, %size32\n\
-                   br i1 %m{lane}, label %hit{lane}, label %{next}\n\
-                 hit{lane}:\n\
-                   %pm{lane} = and i32 %s{lane}, %mask32\n\
-                   %pm64_{lane} = zext i32 %pm{lane} to i64\n\
-                   %p{lane} = sub i64 %pm64_{lane}, 2\n\
-                 {ep}\
-                   %k{lane} = load i64, ptr %ep{lane}\n\
-                   %eq{lane} = icmp eq i64 %k{lane}, %key\n\
-                   br i1 %eq{lane}, label %found{lane}, label %{next}\n\
-                 found{lane}:\n\
-                   ret i64 %p{lane}\n"
-            );
-        }
+        let lanes = integer_group(entry_ptr(entry_size, "%position", "%candidate_ep"));
         let insert_ep = entry_ptr(entry_size, "%len", "%ins_ep");
         let mut zero_val = String::new();
         for off in (8..entry_size).step_by(8) {
@@ -847,23 +798,7 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
              loop:\n\
                %at = phi i64 [ %at0, %probe_init ], [ %nat, %next_group ]\n\
                %gp0 = getelementptr inbounds i32, ptr %table, i64 %at\n\
-               %s0 = load i32, ptr %gp0\n\
-               %gp1 = getelementptr inbounds i32, ptr %gp0, i64 1\n\
-               %s1 = load i32, ptr %gp1\n\
-               %gp2 = getelementptr inbounds i32, ptr %gp0, i64 2\n\
-               %s2 = load i32, ptr %gp2\n\
-               %gp3 = getelementptr inbounds i32, ptr %gp0, i64 3\n\
-               %s3 = load i32, ptr %gp3\n\
-               br label %chk0\n\
              {lanes}\
-             check_zero:\n\
-               %z0 = icmp eq i32 %s0, 0\n\
-               %z1 = icmp eq i32 %s1, 0\n\
-               %z2 = icmp eq i32 %s2, 0\n\
-               %z3 = icmp eq i32 %s3, 0\n\
-               %z01 = or i1 %z0, %z1\n\
-               %z23 = or i1 %z2, %z3\n\
-               %zany = or i1 %z01, %z23\n\
                br i1 %zany, label %try_insert, label %next_group\n\
              next_group:\n\
                %a4 = add i64 %at, 4\n\
@@ -886,9 +821,8 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
                %can_ins = and i1 %no_gone, %ok1\n\
                br i1 %can_ins, label %insert, label %slow, !prof !1\n\
              insert:\n\
-               %f23 = select i1 %z2, i64 2, i64 3\n\
-               %f123 = select i1 %z1, i64 1, i64 %f23\n\
-               %flane = select i1 %z0, i64 0, i64 %f123\n\
+               %first = call i32 @llvm.cttz.i32(i32 %empty_slots, i1 true)\n\
+               %flane = zext i32 %first to i64\n\
                %fat = add i64 %at, %flane\n\
                %mp = getelementptr inbounds i8, ptr %map, i64 {MAP_MARKS}\n\
                %marks = load i64, ptr %mp, !tbaa !{marks_note}\n\
@@ -924,4 +858,39 @@ pub fn emit_map_helpers(constants: &mut Constants, functions: &mut String) {
              }}\n\n"
         );
     }
+}
+
+/// Compare all four tags at once. If a tag matches but the key does not,
+/// the runtime checks the other slots, including any with the same tag.
+fn integer_group(entry: String) -> String {
+    format!(
+        "  %group = load <4 x i32>, ptr %gp0, align 4\n\
+           %upper = insertelement <4 x i32> poison, i32 %nm32, i32 0\n\
+           %upper4 = shufflevector <4 x i32> %upper, <4 x i32> poison, <4 x i32> zeroinitializer\n\
+           %tags = and <4 x i32> %group, %upper4\n\
+           %want = insertelement <4 x i32> poison, i32 %tag, i32 0\n\
+           %want4 = shufflevector <4 x i32> %want, <4 x i32> poison, <4 x i32> zeroinitializer\n\
+           %matches = icmp eq <4 x i32> %tags, %want4\n\
+           %bits = bitcast <4 x i1> %matches to i4\n\
+           %none = icmp eq i4 %bits, 0\n\
+           br i1 %none, label %check_zero, label %candidate\n\
+         candidate:\n\
+           %bits32 = zext i4 %bits to i32\n\
+           %lane = call i32 @llvm.cttz.i32(i32 %bits32, i1 true)\n\
+           %slot = extractelement <4 x i32> %group, i32 %lane\n\
+           %number = and i32 %slot, %mask32\n\
+           %wide = zext i32 %number to i64\n\
+           %position = sub i64 %wide, 2\n\
+         {entry}\
+           %value = load i64, ptr %candidate_ep\n\
+           %equal = icmp eq i64 %value, %key\n\
+           br i1 %equal, label %found, label %slow, !prof !1\n\
+         found:\n\
+           ret i64 %position\n\
+         check_zero:\n\
+           %empty4 = icmp eq <4 x i32> %group, zeroinitializer\n\
+           %empty_bits = bitcast <4 x i1> %empty4 to i4\n\
+           %empty_slots = zext i4 %empty_bits to i32\n\
+           %zany = icmp ne i32 %empty_slots, 0\n"
+    )
 }

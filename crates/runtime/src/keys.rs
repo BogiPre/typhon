@@ -9,7 +9,7 @@ use crate::lists::List;
 use crate::maps::{self, TupleHash, hash_float, hash_int, hash_of_bytes, hash_text};
 use crate::objects::Ref;
 use crate::text::{self, Text};
-use crate::values::{Fields, Part, Place, View};
+use crate::values::{Fields, IntegerFields, Part, Place, View};
 use crate::{Context, bytes, hooks};
 use alloc::vec::Vec;
 use typhon_abi::layout::Equality;
@@ -19,6 +19,7 @@ use typhon_abi::{HASH_OF_NONE, Layout, Type};
 pub enum Way {
     /// Each one is only equal to itself.
     Itself,
+    Integers(IntegerFields),
     /// By these parts, one after the other.
     Parts(Vec<(Part, bool)>),
     /// It is `None`, or what comes after the part that says so.
@@ -69,6 +70,7 @@ fn find_way(cx: &mut Context, number: usize) -> Way {
     match (&shape.layout, &parts[..]) {
         _ if !parts.iter().all(is_known) => Way::Long,
         (Layout::Maybe(_), &[_, part]) => Way::Maybe(part),
+        _ if let Some(fields) = IntegerFields::from_parts(&parts) => Way::Integers(fields),
         _ => Way::Parts(parts.into_iter().map(|part| (part, identity_field(cx, part.ty()))).collect()),
     }
 }
@@ -159,6 +161,13 @@ fn hash_parts(cx: &mut Context, key: View, deepest: usize) -> Option<i64> {
     };
     let deepest = deepest.checked_sub(1)?;
     match how {
+        Way::Integers(parts) => {
+            let mut hash = TupleHash::default();
+            for value in parts.read(fields) {
+                hash.add(hash_int(value));
+            }
+            Some(hash.finish())
+        }
         Way::Parts(parts) => {
             let mut hash = TupleHash::default();
             for &(part, identity) in parts {
@@ -293,6 +302,7 @@ fn same_parts(cx: &mut Context, a: View, b: View, deepest: usize) -> Option<bool
     };
     let deepest = deepest.checked_sub(1)?;
     match how {
+        Way::Integers(parts) => Some(parts.read(x).eq(parts.read(y))),
         Way::Parts(parts) => {
             for &(part, identity) in parts {
                 let (a, b) = (x.part(part), y.part(part));

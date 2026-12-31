@@ -125,7 +125,8 @@ mod word;
 mod zstd;
 
 pub use context::{
-    CONTEXT_SEED, Context, ENTER, EXTRA, FAILED, GLOBALS, HAND_OVER, LARGE, LAST_TEXT, POINT, TAKEN, WANTS_SEARCH, WHOLES,
+    CONTEXT_SEED, Context, ENTER, EXTRA, FAILED, GLOBALS, HAND_OVER, LARGE, LAST_TEXT, POINT, TAKEN, WANTS_SEARCH,
+    WHOLES,
 };
 pub use context::{free_pieces, routine};
 pub use errors::{Told, parts_of};
