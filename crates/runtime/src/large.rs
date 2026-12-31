@@ -27,6 +27,8 @@ const FEW: usize = 16;
 /// All large numbers in objects.
 #[derive(Default)]
 pub struct Larges {
+    /// The module variables whose values need more than 64 bits, by their number.
+    pub(crate) globals: Vec<Word>,
     /// The large numbers of each object.
     owned: Addresses<Owned>,
     /// Further parts of a result, until the caller takes them.
@@ -41,7 +43,7 @@ struct Owned {
 }
 
 impl Context {
-    fn larges(&mut self) -> &mut Larges {
+    pub(crate) fn larges(&mut self) -> &mut Larges {
         self.larges.get_or_insert_with(Box::default)
     }
 
