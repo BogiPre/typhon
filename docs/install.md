@@ -12,9 +12,6 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/Liteykin/typhon/main/scripts/install.ps1 | iex
 ```
 
-> Windows is there from version 0.2.0 on. As long as [the newest release](https://github.com/Liteykin/typhon/releases) is
-> an older one, this command ends with an error, and you can only [build Typhon from source](#from-source).
-
 This puts one file, `typhon`, into `~/.local/bin`. You don't need Python, Rust or administrator
 rights for it.
 
@@ -173,3 +170,5 @@ whether an archive was really built from this project.
 ```sh
 gh attestation verify typhon-*.tar.gz --repo Liteykin/typhon
 ```
+
+PowerShell doesn't fill in the `*`: write the whole name of the file there.
