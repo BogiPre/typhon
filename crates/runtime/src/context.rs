@@ -117,6 +117,7 @@ pub const TAKEN: usize = offset_of!(Context, taken);
 /// The offset of the point where a wide version starts.
 pub const POINT: usize = offset_of!(Context, point);
 /// The offset of the number that isn't 0 while objects have large numbers.
+pub const CONTEXT_SEED: usize = offset_of!(Context, seed);
 pub const LARGE: usize = offset_of!(Context, large);
 /// The offset of the number that isn't 0 when the next object that can be in a circle has to come
 /// from [`Routine::New`].
